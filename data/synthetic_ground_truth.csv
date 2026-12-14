@@ -1,0 +1,134 @@
+account_id,is_mule_ground_truth,scenario_type,assigned_bank
+CASHOUT_S_1_01,1,Single Money Mule,Bank C
+CASHOUT_S_2_01,1,Single Money Mule,Bank C
+CORP_PAYROLL_01,0,Legitimate High-Volume,Bank A
+CORP_TREASURY_01,0,Legitimate High-Volume,Bank A
+CYC_1_A,1,Circular Transaction,Bank A
+CYC_1_B,1,Circular Transaction,Bank B
+CYC_1_C,1,Circular Transaction,Bank C
+CYC_1_D,1,Circular Transaction,Bank A
+CYC_2_A,1,Circular Transaction,Bank A
+CYC_2_B,1,Circular Transaction,Bank B
+CYC_2_C,1,Circular Transaction,Bank C
+CYC_2_D,1,Circular Transaction,Bank A
+FEED_R_1_01,1,Connected Mule Ring,Bank A
+FEED_R_1_02,1,Connected Mule Ring,Bank B
+FEED_R_2_01,1,Connected Mule Ring,Bank A
+FEED_R_2_02,1,Connected Mule Ring,Bank B
+FP_ESCROW_01,0,False-Positive Edge Case,Bank B
+FP_REFUND_01,0,False-Positive Edge Case,Bank C
+LAY_M1_1,1,Multi-Hop Layering,Bank B
+LAY_M1_2,1,Multi-Hop Layering,Bank B
+LAY_M2_1,1,Multi-Hop Layering,Bank C
+LAY_M2_2,1,Multi-Hop Layering,Bank C
+LAY_M3_1,1,Multi-Hop Layering,Bank A
+LAY_M3_2,1,Multi-Hop Layering,Bank A
+LAY_M4_1,1,Multi-Hop Layering,Bank B
+LAY_M4_2,1,Multi-Hop Layering,Bank B
+LAY_SINK_1,1,Multi-Hop Layering,Bank C
+LAY_SINK_2,1,Multi-Hop Layering,Bank C
+LAY_SRC_1,1,Multi-Hop Layering,Bank A
+LAY_SRC_2,1,Multi-Hop Layering,Bank A
+MERC_RETAIL_01,0,Legitimate High-Volume,Bank B
+MULE_DORM_1_01,1,Activation & Abandonment,Bank C
+MULE_DORM_1_02,1,Activation & Abandonment,Bank A
+MULE_DORM_2_01,1,Activation & Abandonment,Bank C
+MULE_DORM_2_02,1,Activation & Abandonment,Bank A
+MULE_PASS_1_01,1,Rapid Pass-Through,Bank A
+MULE_PASS_2_01,1,Rapid Pass-Through,Bank A
+MULE_RING_1_01,1,Connected Mule Ring,Bank A
+MULE_RING_1_02,1,Connected Mule Ring,Bank B
+MULE_RING_1_03,1,Connected Mule Ring,Bank C
+MULE_RING_1_04,1,Connected Mule Ring,Bank A
+MULE_RING_1_05,1,Connected Mule Ring,Bank B
+MULE_RING_2_01,1,Connected Mule Ring,Bank A
+MULE_RING_2_02,1,Connected Mule Ring,Bank B
+MULE_RING_2_03,1,Connected Mule Ring,Bank C
+MULE_RING_2_04,1,Connected Mule Ring,Bank A
+MULE_RING_2_05,1,Connected Mule Ring,Bank B
+MULE_SINGLE_1_01,1,Single Money Mule,Bank B
+MULE_SINGLE_2_01,1,Single Money Mule,Bank B
+NORM_001,0,Normal Legitimate,Bank A
+NORM_002,0,Normal Legitimate,Bank B
+NORM_003,0,Normal Legitimate,Bank C
+NORM_004,0,Normal Legitimate,Bank A
+NORM_005,0,Normal Legitimate,Bank B
+NORM_006,0,Normal Legitimate,Bank C
+NORM_007,0,Normal Legitimate,Bank A
+NORM_008,0,Normal Legitimate,Bank B
+NORM_009,0,Normal Legitimate,Bank C
+NORM_010,0,Normal Legitimate,Bank A
+NORM_011,0,Normal Legitimate,Bank B
+NORM_012,0,Normal Legitimate,Bank C
+NORM_013,0,Normal Legitimate,Bank A
+NORM_014,0,Normal Legitimate,Bank B
+NORM_015,0,Normal Legitimate,Bank C
+NORM_016,0,Normal Legitimate,Bank A
+NORM_017,0,Normal Legitimate,Bank B
+NORM_018,0,Normal Legitimate,Bank C
+NORM_019,0,Normal Legitimate,Bank A
+NORM_020,0,Normal Legitimate,Bank B
+NORM_021,0,Normal Legitimate,Bank C
+NORM_022,0,Normal Legitimate,Bank A
+NORM_023,0,Normal Legitimate,Bank B
+NORM_024,0,Normal Legitimate,Bank C
+NORM_025,0,Normal Legitimate,Bank A
+NORM_026,0,Normal Legitimate,Bank B
+NORM_027,0,Normal Legitimate,Bank C
+NORM_028,0,Normal Legitimate,Bank A
+NORM_029,0,Normal Legitimate,Bank B
+NORM_030,0,Normal Legitimate,Bank C
+NORM_031,0,Normal Legitimate,Bank A
+NORM_032,0,Normal Legitimate,Bank B
+NORM_033,0,Normal Legitimate,Bank C
+NORM_034,0,Normal Legitimate,Bank A
+NORM_035,0,Normal Legitimate,Bank B
+NORM_036,0,Normal Legitimate,Bank C
+NORM_037,0,Normal Legitimate,Bank A
+NORM_038,0,Normal Legitimate,Bank B
+NORM_039,0,Normal Legitimate,Bank C
+NORM_040,0,Normal Legitimate,Bank A
+NORM_041,0,Normal Legitimate,Bank B
+NORM_042,0,Normal Legitimate,Bank C
+NORM_043,0,Normal Legitimate,Bank A
+NORM_044,0,Normal Legitimate,Bank B
+NORM_045,0,Normal Legitimate,Bank C
+NORM_046,0,Normal Legitimate,Bank A
+NORM_047,0,Normal Legitimate,Bank B
+NORM_048,0,Normal Legitimate,Bank C
+NORM_049,0,Normal Legitimate,Bank A
+NORM_050,0,Normal Legitimate,Bank B
+NORM_051,0,Normal Legitimate,Bank C
+NORM_052,0,Normal Legitimate,Bank A
+NORM_053,0,Normal Legitimate,Bank B
+NORM_054,0,Normal Legitimate,Bank C
+NORM_055,0,Normal Legitimate,Bank A
+NORM_056,0,Normal Legitimate,Bank B
+NORM_057,0,Normal Legitimate,Bank C
+NORM_058,0,Normal Legitimate,Bank A
+NORM_059,0,Normal Legitimate,Bank B
+NORM_060,0,Normal Legitimate,Bank C
+NORM_061,0,Normal Legitimate,Bank A
+NORM_062,0,Normal Legitimate,Bank B
+NORM_063,0,Normal Legitimate,Bank C
+NORM_064,0,Normal Legitimate,Bank A
+NORM_065,0,Normal Legitimate,Bank B
+NORM_066,0,Normal Legitimate,Bank C
+NORM_067,0,Normal Legitimate,Bank A
+NORM_068,0,Normal Legitimate,Bank B
+NORM_069,0,Normal Legitimate,Bank C
+NORM_070,0,Normal Legitimate,Bank A
+NORM_071,0,Normal Legitimate,Bank B
+NORM_072,0,Normal Legitimate,Bank C
+VIC_S_1_01,0,Victim Source,Bank A
+VIC_S_1_02,0,Victim Source,Bank B
+VIC_S_1_03,0,Victim Source,Bank C
+VIC_S_1_04,0,Victim Source,Bank A
+VIC_S_1_05,0,Victim Source,Bank B
+VIC_S_1_06,0,Victim Source,Bank C
+VIC_S_2_01,0,Victim Source,Bank A
+VIC_S_2_02,0,Victim Source,Bank B
+VIC_S_2_03,0,Victim Source,Bank C
+VIC_S_2_04,0,Victim Source,Bank A
+VIC_S_2_05,0,Victim Source,Bank B
+VIC_S_2_06,0,Victim Source,Bank C
