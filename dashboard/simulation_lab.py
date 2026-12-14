@@ -1,0 +1,280 @@
+"""Page 9: Simulation Lab (Freeze Disruption, Counterfactuals, Multi-Bank & Evaluation)."""
+
+from __future__ import annotations
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from dashboard.graph_viz import build_interactive_network_figure, compute_clustered_layout
+from dashboard.styles import (
+    apply_editorial_plotly_layout,
+    render_kpi_strip,
+    render_page_header,
+    render_section_label,
+)
+from modules.counterfactual import run_counterfactual_analysis
+from modules.evaluation import evaluate_detection_ablation
+from modules.freeze_simulator import simulate_account_freeze
+from modules.multi_bank import run_multi_bank_simulation
+from modules.pipeline import PipelineContext
+from utils.config import PALETTE
+from utils.helpers import format_currency
+
+
+def render_simulation_lab(ctx: PipelineContext) -> None:
+    """Render the 4 interactive simulation and benchmark validation modules."""
+    render_page_header(
+        title="Simulation Lab",
+        subtitle="Test hypothetical disruption interventions, counterfactual behavioral probes, multi-bank visibility gains, and ablation benchmarks.",
+        context_items=[
+            ("Dataset", ctx.dataset_name),
+            ("Ground Truth", "Loaded" if ctx.ground_truth_df is not None else "Not attached"),
+        ],
+    )
+
+    if ctx.scored_accounts.empty or ctx.clean_df.empty:
+        st.info("No processed network data available.")
+        return
+
+    tab_freeze, tab_cf, tab_mb, tab_eval = st.tabs(
+        [
+            "Freeze / Disruption Simulator",
+            "Counterfactual Explanations",
+            "Multi-Bank Intelligence",
+            "Ablation & Evaluation",
+        ]
+    )
+
+    # 1. FREEZE / NETWORK DISRUPTION SIMULATOR
+    with tab_freeze:
+        st.markdown(
+            '<div class="mn-disclaimer">Simulation Only: This what-if model estimates hypothetical flow disruption '
+            'using max-flow / min-cut analysis. It never initiates banking restrictions, and alternative routes may remain.</div>',
+            unsafe_allow_html=True,
+        )
+
+        cand_accounts = ctx.scored_accounts[ctx.scored_accounts["risk_score"] >= 35.0]["account_id"].tolist()
+        if not cand_accounts:
+            cand_accounts = ctx.scored_accounts["account_id"].head(15).tolist()
+
+        # Run initial baseline to get recommended choke points
+        base_probe = simulate_account_freeze(ctx.graph, ctx.scored_accounts, restricted_accounts=[])
+        top_choke = [r["account_id"] for r in base_probe.recommended_chokepoints[:3]]
+
+        c1, c2 = st.columns([2.2, 1.0])
+        with c1:
+            selected_freeze = st.multiselect(
+                "Select Accounts to Hypothetically Restrict",
+                options=ctx.scored_accounts["account_id"].tolist(),
+                default=[a for a in top_choke if a in ctx.scored_accounts["account_id"].values],
+            )
+        with c2:
+            st.markdown("**Top Greedy Choke-Points**")
+            if base_probe.recommended_chokepoints:
+                st.dataframe(pd.DataFrame(base_probe.recommended_chokepoints), width='stretch', hide_index=True, height=145)
+
+        sim_res = simulate_account_freeze(ctx.graph, ctx.scored_accounts, restricted_accounts=selected_freeze)
+
+        render_kpi_strip(
+            [
+                ("Baseline Suspicious Max Flow", format_currency(sim_res.baseline_max_flow), f"{sim_res.baseline_reachable_paths} reachable path(s)"),
+                ("Post-Restriction Max Flow", format_currency(sim_res.post_freeze_max_flow), f"{sim_res.remaining_reachable_paths} remaining path(s)"),
+                ("Estimated Flow Disrupted", format_currency(sim_res.disrupted_flow_amount), f"{sim_res.disruption_pct:.1f}% reduction"),
+                ("Accounts Restricted (Sim)", f"{len(sim_res.restricted_accounts)}", ", ".join(sim_res.restricted_accounts[:3]) or "None"),
+            ]
+        )
+
+        # Before vs After Network Visualization on suspicious neighborhood
+        susp_nodes = set(ctx.scored_accounts[ctx.scored_accounts["risk_score"] >= 45.0]["account_id"].tolist()) | set(sim_res.source_accounts) | set(sim_res.sink_accounts)
+        sub_before = ctx.graph.subgraph(susp_nodes).copy()
+        sub_after = sub_before.subgraph([n for n in sub_before.nodes() if n not in set(selected_freeze)]).copy()
+        shared_pos = compute_clustered_layout(sub_before)
+
+        g_before, g_after = st.columns(2, gap="medium")
+        with g_before:
+            fig_b, _ = build_interactive_network_figure(
+                sub_before,
+                ctx.scored_accounts,
+                pos=shared_pos,
+                highlighted_nodes=set(selected_freeze),
+                show_all_labels=True,
+                height=390,
+                title="Before Simulation (Highlighted = Target Choke Points)",
+            )
+            st.plotly_chart(fig_b, width='stretch')
+        with g_after:
+            fig_a, _ = build_interactive_network_figure(
+                sub_after,
+                ctx.scored_accounts,
+                pos=shared_pos,
+                show_all_labels=True,
+                height=390,
+                title="After Hypothetical Restriction",
+            )
+            st.plotly_chart(fig_a, width='stretch')
+
+        if sim_res.alternative_routes:
+            render_section_label("Remaining Alternative Bypass Routes")
+            for r in sim_res.alternative_routes:
+                st.code(" -> ".join(r), language=None)
+        else:
+            st.success("No reachable source-to-sink paths remain in the analyzed suspicious subgraph under this simulation.")
+
+    # 2. COUNTERFACTUAL EXPLANATIONS
+    with tab_cf:
+        st.markdown(
+            '<div class="mn-disclaimer">Hypothetical Probe Disclaimer: Counterfactuals demonstrate how the risk engine '
+            'responds to feature changes. Changing one feature hypothetically does not prove real-world legitimacy.</div>',
+            unsafe_allow_html=True,
+        )
+
+        acct_opts = ctx.scored_accounts["account_id"].tolist()
+        default_i = 0
+        if st.session_state.get("selected_account") in acct_opts:
+            default_i = acct_opts.index(st.session_state["selected_account"])
+        cf_acct = st.selectbox("Target Account for Counterfactual Probe", options=acct_opts, index=default_i)
+        cur_row = ctx.scored_accounts[ctx.scored_accounts["account_id"] == cf_acct].iloc[0]
+
+        st.markdown(
+            f"**Current Assessment:** `{cf_acct}` — Risk Score `{cur_row['risk_score']:.1f}` (`{cur_row['risk_category']}`), "
+            f"ML Anomaly `{cur_row['ml_anomaly_score']:.1f}`, Avg Hold `{cur_row['avg_holding_time_hours']:.1f}h`, "
+            f"Pass-Through `{cur_row['rapid_passthrough_ratio']:.0%}`, Cycles `{int(cur_row['cycle_count'])}`"
+        )
+
+        p1, p2, p3, p4 = st.columns(4)
+        with p1:
+            cf_hold = st.slider("Hypothetical Holding Time (h)", 0.5, 72.0, min(72.0, float(cur_row["avg_holding_time_hours"])))
+        with p2:
+            cf_pass = st.slider("Hypothetical Pass-Through Ratio", 0.0, 1.0, float(cur_row["rapid_passthrough_ratio"]))
+        with p3:
+            cf_cyc = st.number_input("Hypothetical Cycle Count", 0, 5, int(cur_row["cycle_count"]))
+        with p4:
+            cf_burst = st.slider("Hypothetical Burstiness", 0.0, 1.0, float(cur_row["burstiness_score"]))
+
+        cf_results = run_counterfactual_analysis(
+            cf_acct,
+            ctx.scored_accounts,
+            ctx.ml_artifacts,
+            custom_overrides={
+                "avg_holding_time_hours": cf_hold,
+                "rapid_passthrough_ratio": cf_pass,
+                "cycle_count": int(cf_cyc),
+                "burstiness_score": cf_burst,
+            },
+        )
+        if cf_results:
+            cf_df = pd.DataFrame(
+                [
+                    {
+                        "Scenario": r.scenario_name,
+                        "Original Score": r.original_risk_score,
+                        "Counterfactual Score": r.counterfactual_risk_score,
+                        "Delta": r.score_delta,
+                        "Original Level": r.original_category,
+                        "New Level": r.counterfactual_category,
+                        "Description": r.description,
+                    }
+                    for r in cf_results
+                ]
+            )
+            st.dataframe(cf_df, width='stretch', hide_index=True)
+
+    # 3. SIMULATED MULTI-BANK INTELLIGENCE
+    with tab_mb:
+        st.markdown(
+            '<div class="mn-disclaimer">Simulated Multi-Bank Environment: Compares isolated per-bank visibility against '
+            'combined network intelligence across Bank A, Bank B, and Bank C. No cryptographic MPC protocol is claimed.</div>',
+            unsafe_allow_html=True,
+        )
+
+        mb_thr = st.slider("Flagging Threshold for Multi-Bank Comparison", 40.0, 75.0, 55.0, 5.0)
+        mb_res = run_multi_bank_simulation(
+            ctx.clean_df,
+            ctx.scored_accounts,
+            federated_cycles_count=len(ctx.cycles),
+            federated_chains_count=len(ctx.chains),
+            risk_threshold=mb_thr,
+            ground_truth_df=ctx.ground_truth_df,
+        )
+
+        render_kpi_strip(
+            [
+                ("Cross-Bank Transactions", f"{mb_res.cross_bank_tx_count:,}", "Transactions spanning 2+ banks"),
+                ("Siloed Union Flagged", f"{len(mb_res.union_silo_flagged)}", "Accounts caught by any single bank"),
+                ("Combined Network Flagged", f"{len(mb_res.federated_flagged)}", f"+{len(mb_res.newly_discovered_accounts)} uncovered via collaboration"),
+                ("Cycles: Silo vs Combined", f"{mb_res.silo_cycles_total} vs {mb_res.federated_cycles_total}", f"Chains: {mb_res.silo_chains_total} vs {mb_res.federated_chains_total}"),
+            ]
+        )
+
+        silo_df = pd.DataFrame(
+            [
+                {
+                    "Institution": s.bank_name,
+                    "Visible Transactions": s.visible_tx_count,
+                    "Visible Accounts": s.visible_accounts,
+                    "Cycles Detected Solo": s.cycles_detected,
+                    "Chains Detected Solo": s.chains_detected,
+                    "Flagged Accounts Solo": len(s.flagged_accounts),
+                }
+                for s in mb_res.silo_results
+            ]
+        )
+        c_left, c_right = st.columns([1.2, 1.0], gap="large")
+        with c_left:
+            st.markdown("**Scenario 1: Isolated Institution Detection**")
+            st.dataframe(silo_df, width='stretch', hide_index=True)
+            if mb_res.newly_discovered_accounts:
+                st.markdown("**Accounts Missed by Every Siloed Bank, Uncovered Together:**")
+                st.write(", ".join(f"`{a}`" for a in mb_res.newly_discovered_accounts))
+        with c_right:
+            if mb_res.recall_comparison:
+                rec_items = list(mb_res.recall_comparison.items())
+                fig_mb = go.Figure(
+                    go.Bar(
+                        x=[k for k, _ in rec_items],
+                        y=[v * 100 for _, v in rec_items],
+                        marker_color=[
+                            PALETTE["accent_secondary"] if "Combined" not in k else PALETTE["accent_primary"]
+                            for k, _ in rec_items
+                        ],
+                        text=[f"{v:.1%}" for _, v in rec_items],
+                        textposition="outside",
+                    )
+                )
+                apply_editorial_plotly_layout(fig_mb, title="Detection Recall: Siloed vs Combined (%)", height=310, show_legend=False)
+                fig_mb.update_yaxes(range=[0, 110])
+                st.plotly_chart(fig_mb, width='stretch')
+
+    # 4. ABLATION & EVALUATION
+    with tab_eval:
+        render_section_label("Model Ablation & Benchmark Evaluation")
+        if ctx.ground_truth_df is None or ctx.ground_truth_df.empty:
+            st.info(
+                "No ground-truth label file is attached to the current dataset. Load the Built-In Sample Dataset or "
+                "Synthetic Benchmark Dataset on the Data Upload page to compute Precision, Recall, F1, PR-AUC, and FPR."
+            )
+        else:
+            eval_df, eval_sum = evaluate_detection_ablation(
+                ctx.clean_df, ctx.scored_accounts, ctx.ground_truth_df, threshold=55.0
+            )
+            st.markdown(f'<div class="mn-disclaimer">{eval_sum.get("disclaimer", "")}</div>', unsafe_allow_html=True)
+            render_kpi_strip(
+                [
+                    ("Labelled Accounts", f"{eval_sum['total_labelled_accounts']}", f"{eval_sum['true_mules_count']} mules · {eval_sum['true_normal_count']} benign"),
+                    ("Median Detection Delay", f"{eval_sum['median_detection_delay_hours']:.1f} h", "From first tx to burst trigger"),
+                    ("XGBoost Holdout", "Chronological Split", eval_sum["xgboost_split_note"]),
+                    ("Best Paradigm", "MULENET5", "Network + Temporal + ML + Lifecycle"),
+                ]
+            )
+            st.dataframe(eval_df, width='stretch', hide_index=True)
+
+            if not eval_df.empty:
+                fig_ab = go.Figure()
+                fig_ab.add_trace(go.Bar(name="Precision", x=eval_df["model"], y=eval_df["precision"], marker_color=PALETTE["accent_secondary"]))
+                fig_ab.add_trace(go.Bar(name="Recall", x=eval_df["model"], y=eval_df["recall"], marker_color=PALETTE["accent_primary"]))
+                fig_ab.add_trace(go.Bar(name="F1-Score", x=eval_df["model"], y=eval_df["f1_score"], marker_color=PALETTE["risk_high"]))
+                fig_ab.update_layout(barmode="group")
+                apply_editorial_plotly_layout(fig_ab, title="Ablation Comparison Across Detection Paradigms", height=350)
+                fig_ab.update_yaxes(range=[0, 1.1])
+                st.plotly_chart(fig_ab, width='stretch')
