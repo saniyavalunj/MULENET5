@@ -7,7 +7,12 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from dashboard.graph_viz import build_interactive_network_figure, compute_clustered_layout
-from dashboard.styles import apply_editorial_plotly_layout, render_page_header, render_section_label
+from dashboard.styles import (
+    apply_editorial_plotly_layout,
+    render_page_header,
+    render_section_label,
+    render_styled_table,
+)
 from modules.pipeline import PipelineContext
 from utils.config import PALETTE, RISK_COLORS
 from utils.helpers import format_currency, format_timestamp
@@ -46,7 +51,7 @@ def render_network_intelligence(ctx: PipelineContext) -> None:
             }
             for c in sorted(ctx.communities, key=lambda x: x.risk_score, reverse=True)
         ]
-        st.dataframe(pd.DataFrame(comm_rows), width='stretch', hide_index=True)
+        render_styled_table(pd.DataFrame(comm_rows))
 
         if ctx.communities:
             sel_cid = st.selectbox(
@@ -71,7 +76,7 @@ def render_network_intelligence(ctx: PipelineContext) -> None:
                 mem_df = ctx.scored_accounts[ctx.scored_accounts["account_id"].isin(comm_obj.accounts)][
                     ["account_id", "risk_score", "risk_category", "lifecycle_stage", "total_volume"]
                 ]
-                st.dataframe(mem_df, width='stretch', hide_index=True, height=360)
+                render_styled_table(mem_df, height=360)
 
     with tab_cyc:
         render_section_label("Chronological Circular Transaction Patterns")
@@ -93,7 +98,7 @@ def render_network_intelligence(ctx: PipelineContext) -> None:
                     for c in ctx.cycles
                 ]
             )
-            st.dataframe(cyc_df, width='stretch', hide_index=True)
+            render_styled_table(cyc_df, wrap_columns={"Path", "Classification"})
 
             pick_cyc = st.selectbox("Preview Cycle Subgraph", options=[c.cycle_id for c in ctx.cycles])
             cyc_obj = next(c for c in ctx.cycles if c.cycle_id == pick_cyc)
@@ -135,7 +140,7 @@ def render_network_intelligence(ctx: PipelineContext) -> None:
                     for ch in ctx.chains
                 ]
             )
-            st.dataframe(ch_df, width='stretch', hide_index=True, height=360)
+            render_styled_table(ch_df, height=360, wrap_columns={"Path"})
 
     with tab_cent:
         render_section_label("Graph Centrality vs Behavioral Risk")

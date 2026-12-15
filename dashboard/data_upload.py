@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from dashboard.styles import render_kpi_strip, render_page_header, render_section_label
+from dashboard.styles import render_kpi_strip, render_page_header, render_section_label, render_styled_table
 from modules.data_ingestion import load_transactions_csv
 from modules.pipeline import PipelineContext, run_full_pipeline
 from utils.config import BASE_DIR
@@ -121,11 +121,11 @@ def render_data_upload(ctx: PipelineContext) -> None:
 
     if not rep.issues_df.empty:
         render_section_label("Row-Level Data Quality Issues")
-        st.dataframe(rep.issues_df, width='stretch', hide_index=True)
+        render_styled_table(rep.issues_df, height=280)
 
     render_section_label("Preprocessed Transaction Preview")
     if not ctx.clean_df.empty:
-        st.dataframe(ctx.clean_df.head(50), width='stretch', hide_index=True)
+        render_styled_table(ctx.clean_df.head(50), height=360)
 
         d1, d2 = st.columns(2)
         with d1:

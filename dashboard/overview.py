@@ -11,6 +11,7 @@ from dashboard.styles import (
     render_kpi_strip,
     render_page_header,
     render_section_label,
+    render_styled_table,
     risk_badge_html,
 )
 from modules.pipeline import PipelineContext
@@ -82,7 +83,8 @@ def render_overview(ctx: PipelineContext) -> None:
                     x=tdf["period"],
                     y=tdf["total_volume"],
                     name="Total Daily Volume",
-                    marker_color="#D8DDD4",
+                    marker_color="#BFDBFE",
+                    marker_line=dict(color="#93C5FD", width=0.8),
                 )
             )
             fig_trend.add_trace(
@@ -91,8 +93,8 @@ def render_overview(ctx: PipelineContext) -> None:
                     y=tdf["suspicious_volume"],
                     name="Suspicious-Linked Volume",
                     mode="lines+markers",
-                    line=dict(color=PALETTE["risk_critical"], width=2.2),
-                    marker=dict(size=5),
+                    line=dict(color=PALETTE["risk_critical"], width=2.5),
+                    marker=dict(size=6, color=PALETTE["risk_critical"]),
                 )
             )
             apply_editorial_plotly_layout(fig_trend, height=300)
@@ -116,7 +118,7 @@ def render_overview(ctx: PipelineContext) -> None:
                 }
                 for c in sorted(ctx.communities, key=lambda x: x.risk_score, reverse=True)[:8]
             ]
-            st.dataframe(pd.DataFrame(comm_rows), width='stretch', hide_index=True)
+            render_styled_table(pd.DataFrame(comm_rows))
 
     with col_right:
         render_section_label("Account Risk Distribution")
@@ -128,11 +130,11 @@ def render_overview(ctx: PipelineContext) -> None:
                 marker_color=[RISK_COLORS[k] for k in counts.index],
                 text=counts.values.tolist(),
                 textposition="outside",
-                textfont=dict(family="IBM Plex Mono, monospace", size=11),
+                textfont=dict(family="IBM Plex Mono, monospace", size=11.5, color="#0F172A"),
             )
         )
-        apply_editorial_plotly_layout(fig_dist, height=235, show_legend=False)
-        fig_dist.update_yaxes(title_text="Accounts")
+        apply_editorial_plotly_layout(fig_dist, height=245, show_legend=False)
+        fig_dist.update_yaxes(title_text="Accounts", range=[0, max(int(counts.max()) * 1.18, 5)])
         st.plotly_chart(fig_dist, width='stretch')
 
         render_section_label("Recently Generated Investigation Cases")
@@ -141,12 +143,12 @@ def render_overview(ctx: PipelineContext) -> None:
                 badge = risk_badge_html(c.risk_level, f"{c.risk_level} · {c.risk_score:.0f}")
                 st.markdown(
                     f"""
-                    <div class="mn-panel" style="padding:0.75rem 0.95rem; margin-bottom:0.55rem;">
-                        <div style="display:flex; justify-content:space-between; align-items:center;">
-                            <span class="mn-mono" style="font-weight:600; font-size:0.84rem;">{c.case_id} · {c.title}</span>
+                    <div class="mn-panel" style="padding:0.8rem 1rem; margin-bottom:0.6rem;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                            <span class="mn-card-title">{c.case_id} · {c.title}</span>
                             {badge}
                         </div>
-                        <div style="font-size:0.78rem; color:{PALETTE['text_secondary']}; margin-top:0.3rem;">
+                        <div class="mn-card-meta">
                             {c.account_count} accounts · {format_currency(c.total_volume)} · {', '.join(c.primary_patterns[:2])}
                         </div>
                     </div>
@@ -182,7 +184,7 @@ def render_overview(ctx: PipelineContext) -> None:
                 "multihop_chain_count": "Chains",
             }
         )
-        st.dataframe(top_accts, width='stretch', hide_index=True)
+        render_styled_table(top_accts, height=340)
 
     with b2:
         events = []
@@ -205,6 +207,6 @@ def render_overview(ctx: PipelineContext) -> None:
                 }
             )
         if events:
-            st.dataframe(pd.DataFrame(events), width='stretch', hide_index=True)
+            render_styled_table(pd.DataFrame(events), height=340, wrap_columns={"Entities"})
         else:
             st.caption("No circular or multi-hop detection events in current dataset.")

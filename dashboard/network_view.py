@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from dashboard.graph_viz import build_interactive_network_figure, compute_clustered_layout
-from dashboard.styles import render_page_header, render_section_label, risk_badge_html
+from dashboard.styles import render_page_header, render_section_label, render_styled_table, risk_badge_html
 from modules.graph_builder import build_transaction_graph, get_account_neighbors_summary
 from modules.pipeline import PipelineContext
 from utils.config import PALETTE, RISK_ORDER
@@ -166,7 +166,7 @@ def render_network_explorer(ctx: PipelineContext) -> None:
                         st.rerun()
 
         st.caption(
-            "Legend: Critical (#B94D48) · High (#C77A3B) · Medium (#C4A04A) · Low (#72947B). "
+            "Legend: Critical (#DC2626) · High (#EA580C) · Medium (#D97706) · Low (#16A34A). "
             "Drag to pan, scroll to zoom, click any node to inspect."
         )
 
@@ -193,10 +193,10 @@ def render_network_explorer(ctx: PipelineContext) -> None:
                 f"""
                 <div class="mn-panel">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.55rem;">
-                        <span class="mn-mono" style="font-size:1.02rem; font-weight:600;">{sel}</span>
+                        <span class="mn-card-title" style="font-size:1.02rem;">{sel}</span>
                         {badge}
                     </div>
-                    <div style="font-size:0.8rem; color:{PALETTE['text_secondary']}; margin-bottom:0.6rem;">
+                    <div class="mn-card-meta" style="margin-bottom:0.6rem;">
                         Bank: <strong style="color:{PALETTE['text_primary']};">{row['primary_bank']}</strong> ·
                         Community: <span class="mn-mono">{row['community_id']}</span> ·
                         Stage: <span class="mn-mono">{row['lifecycle_stage']}</span>
@@ -228,11 +228,11 @@ def render_network_explorer(ctx: PipelineContext) -> None:
             t1, t2 = st.tabs([f"Incoming ({len(in_df)})", f"Outgoing ({len(out_df)})"])
             with t1:
                 if not in_df.empty:
-                    st.dataframe(in_df[["counterparty", "amount", "timestamp", "bank"]], width='stretch', hide_index=True, height=190)
+                    render_styled_table(in_df[["counterparty", "amount", "timestamp", "bank"]], height=210)
                 else:
                     st.caption("No incoming transactions.")
             with t2:
                 if not out_df.empty:
-                    st.dataframe(out_df[["counterparty", "amount", "timestamp", "bank"]], width='stretch', hide_index=True, height=190)
+                    render_styled_table(out_df[["counterparty", "amount", "timestamp", "bank"]], height=210)
                 else:
                     st.caption("No outgoing transactions.")

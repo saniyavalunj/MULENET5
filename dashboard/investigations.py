@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from dashboard.graph_viz import build_interactive_network_figure, compute_clustered_layout
-from dashboard.styles import render_page_header, render_section_label, risk_badge_html
+from dashboard.styles import render_page_header, render_section_label, render_styled_table, risk_badge_html
 from modules.pipeline import PipelineContext
 from modules.storage import load_case_states, save_case_state
 from utils.config import PALETTE
@@ -51,7 +51,7 @@ def render_investigations(ctx: PipelineContext) -> None:
                 "Status": cur_status,
             }
         )
-    st.dataframe(pd.DataFrame(summary_rows), width='stretch', hide_index=True)
+    render_styled_table(pd.DataFrame(summary_rows))
 
     render_section_label("Open Investigation Workspace")
     case_ids = [f"{c.case_id} — {c.title}" for c in ctx.cases]
@@ -67,10 +67,10 @@ def render_investigations(ctx: PipelineContext) -> None:
         f"""
         <div class="mn-panel">
             <div style="display:flex; justify-content:space-between; align-items:center;">
-                <span class="mn-mono" style="font-size:1.05rem; font-weight:600;">{case.case_id} · {case.title}</span>
+                <span class="mn-card-title" style="font-size:1.05rem;">{case.case_id} · {case.title}</span>
                 {badge}
             </div>
-            <div style="font-size:0.84rem; color:{PALETTE['text_secondary']}; margin-top:0.35rem;">
+            <div class="mn-card-meta">
                 Accounts: <span class="mn-mono">{case.account_count}</span> ·
                 Volume: <span class="mn-mono">{format_currency(case.total_volume)}</span> ·
                 Transactions: <span class="mn-mono">{case.suspicious_tx_count}</span> ·
@@ -117,7 +117,7 @@ def render_investigations(ctx: PipelineContext) -> None:
         linked_df = ctx.scored_accounts[ctx.scored_accounts["account_id"].isin(case.accounts)][
             ["account_id", "risk_score", "risk_category", "taint_percentage", "lifecycle_stage"]
         ]
-        st.dataframe(linked_df, width='stretch', hide_index=True, height=220)
+        render_styled_table(linked_df, height=220)
 
         st.markdown("**Analyst Disposition (Persisted to SQLite)**")
         new_status = st.selectbox(
@@ -169,7 +169,7 @@ def render_investigations(ctx: PipelineContext) -> None:
         ctx.clean_df["transaction_id"].isin(case.tx_ids)
     ].sort_values("transaction_timestamp")
     if not trail.empty:
-        st.dataframe(
+        render_styled_table(
             trail[
                 [
                     "transaction_id",
@@ -182,7 +182,5 @@ def render_investigations(ctx: PipelineContext) -> None:
                     "receiving_bank",
                 ]
             ],
-            width='stretch',
-            hide_index=True,
-            height=260,
+            height=280,
         )

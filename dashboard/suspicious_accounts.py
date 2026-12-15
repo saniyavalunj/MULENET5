@@ -10,6 +10,7 @@ from dashboard.styles import (
     apply_editorial_plotly_layout,
     render_page_header,
     render_section_label,
+    render_styled_table,
     risk_badge_html,
 )
 from modules.pipeline import PipelineContext
@@ -76,7 +77,7 @@ def render_suspicious_accounts(ctx: PipelineContext) -> None:
             "risk_explanation": "Main Detection Reasons",
         }
     )
-    st.dataframe(disp, width='stretch', hide_index=True, height=320)
+    render_styled_table(disp, height=340)
 
     render_section_label("Individual Account Forensic Dossier")
     acct_choices = filtered["account_id"].tolist() if not filtered.empty else df["account_id"].tolist()
@@ -93,10 +94,10 @@ def render_suspicious_accounts(ctx: PipelineContext) -> None:
         f"""
         <div class="mn-panel">
             <div style="display:flex; justify-content:space-between; align-items:center;">
-                <span class="mn-mono" style="font-size:1.1rem; font-weight:600;">{chosen}</span>
+                <span class="mn-card-title" style="font-size:1.1rem;">{chosen}</span>
                 {badge}
             </div>
-            <div style="font-size:0.84rem; color:{PALETTE['text_secondary']}; margin-top:0.35rem;">
+            <div class="mn-card-meta">
                 Community <span class="mn-mono">{row['community_id']}</span> ·
                 Primary Bank <strong>{row['primary_bank']}</strong> ·
                 Lifecycle <span class="mn-mono">{row['lifecycle_stage']}</span>
@@ -152,4 +153,4 @@ def render_suspicious_accounts(ctx: PipelineContext) -> None:
                 {"Signal Component": "Network Propagation Delta", "Value": f"+{row['network_propagation_delta']:.1f}"},
             ]
         )
-        st.dataframe(comp_df, width='stretch', hide_index=True, height=310)
+        render_styled_table(comp_df, height=310)

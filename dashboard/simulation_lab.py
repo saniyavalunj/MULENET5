@@ -12,6 +12,7 @@ from dashboard.styles import (
     render_kpi_strip,
     render_page_header,
     render_section_label,
+    render_styled_table,
 )
 from modules.counterfactual import run_counterfactual_analysis
 from modules.evaluation import evaluate_detection_ablation
@@ -72,7 +73,14 @@ def render_simulation_lab(ctx: PipelineContext) -> None:
         with c2:
             st.markdown("**Top Greedy Choke-Points**")
             if base_probe.recommended_chokepoints:
-                st.dataframe(pd.DataFrame(base_probe.recommended_chokepoints), width='stretch', hide_index=True, height=145)
+                choke_df = pd.DataFrame(base_probe.recommended_chokepoints).rename(
+                    columns={
+                        "account_id": "Account",
+                        "single_freeze_flow_drop": "Flow Drop",
+                        "single_freeze_drop_pct": "Drop %",
+                    }
+                )
+                render_styled_table(choke_df, height=165)
 
         sim_res = simulate_account_freeze(ctx.graph, ctx.scored_accounts, restricted_accounts=selected_freeze)
 
@@ -91,6 +99,22 @@ def render_simulation_lab(ctx: PipelineContext) -> None:
         sub_after = sub_before.subgraph([n for n in sub_before.nodes() if n not in set(selected_freeze)]).copy()
         shared_pos = compute_clustered_layout(sub_before)
 
+        role_lookup = {}
+        for n in sub_before.nodes():
+            if n in set(selected_freeze):
+                role_lookup[n] = "Targeted Choke Point (Restricted in Sim)"
+            elif n in set(sim_res.source_accounts):
+                role_lookup[n] = "Suspicious Source"
+            elif n in set(sim_res.sink_accounts):
+                role_lookup[n] = "Cashout / Sink"
+            else:
+                role_lookup[n] = "Active Intermediary"
+
+        plot_cfg = {
+            "displaylogo": False,
+            "modeBarButtonsToRemove": ["lasso2d", "select2d", "autoScale2d"],
+        }
+
         g_before, g_after = st.columns(2, gap="medium")
         with g_before:
             fig_b, _ = build_interactive_network_figure(
@@ -98,21 +122,39 @@ def render_simulation_lab(ctx: PipelineContext) -> None:
                 ctx.scored_accounts,
                 pos=shared_pos,
                 highlighted_nodes=set(selected_freeze),
+                node_roles=role_lookup,
                 show_all_labels=True,
-                height=390,
-                title="Before Simulation (Highlighted = Target Choke Points)",
+                height=470,
+                title="Before Simulation (Diamonds = Target Choke Points)",
             )
-            st.plotly_chart(fig_b, width='stretch')
+            st.plotly_chart(fig_b, width='stretch', config=plot_cfg)
         with g_after:
             fig_a, _ = build_interactive_network_figure(
                 sub_after,
                 ctx.scored_accounts,
                 pos=shared_pos,
+                node_roles=role_lookup,
                 show_all_labels=True,
-                height=390,
-                title="After Hypothetical Restriction",
+                height=470,
+                title="After Hypothetical Restriction (Choke Points Removed)",
             )
-            st.plotly_chart(fig_a, width='stretch')
+            st.plotly_chart(fig_a, width='stretch', config=plot_cfg)
+
+        st.markdown(
+            f"""
+            <div class="mn-panel" style="padding:0.65rem 1rem; display:flex; flex-wrap:wrap; gap:1.15rem; align-items:center; font-size:0.82rem;">
+                <strong style="color:#1E3A8A;">Graph Legend:</strong>
+                <span><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:{PALETTE['risk_critical']};margin-right:5px;vertical-align:middle;"></span>Critical Risk</span>
+                <span><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:{PALETTE['risk_high']};margin-right:5px;vertical-align:middle;"></span>High Risk</span>
+                <span><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:{PALETTE['risk_medium']};margin-right:5px;vertical-align:middle;"></span>Medium Risk</span>
+                <span><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:{PALETTE['risk_low']};margin-right:5px;vertical-align:middle;"></span>Low / Normal</span>
+                <span><span style="display:inline-block;width:11px;height:11px;transform:rotate(45deg);border:2px solid #0F172A;background:#EA580C;margin-right:6px;vertical-align:middle;"></span>Targeted Choke Point</span>
+                <span><span style="display:inline-block;width:18px;height:3px;background:#64748B;margin-right:5px;vertical-align:middle;"></span>Active Flow</span>
+                <span><span style="display:inline-block;width:18px;height:3px;background:#DC2626;margin-right:5px;vertical-align:middle;"></span>Disrupted / Choke-Point Path</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
         if sim_res.alternative_routes:
             render_section_label("Remaining Alternative Bypass Routes")
@@ -178,7 +220,7 @@ def render_simulation_lab(ctx: PipelineContext) -> None:
                     for r in cf_results
                 ]
             )
-            st.dataframe(cf_df, width='stretch', hide_index=True)
+            render_styled_table(cf_df, wrap_columns={"Description", "Scenario"})
 
     # 3. SIMULATED MULTI-BANK INTELLIGENCE
     with tab_mb:
@@ -223,7 +265,7 @@ def render_simulation_lab(ctx: PipelineContext) -> None:
         c_left, c_right = st.columns([1.2, 1.0], gap="large")
         with c_left:
             st.markdown("**Scenario 1: Isolated Institution Detection**")
-            st.dataframe(silo_df, width='stretch', hide_index=True)
+            render_styled_table(silo_df)
             if mb_res.newly_discovered_accounts:
                 st.markdown("**Accounts Missed by Every Siloed Bank, Uncovered Together:**")
                 st.write(", ".join(f"`{a}`" for a in mb_res.newly_discovered_accounts))
@@ -235,15 +277,16 @@ def render_simulation_lab(ctx: PipelineContext) -> None:
                         x=[k for k, _ in rec_items],
                         y=[v * 100 for _, v in rec_items],
                         marker_color=[
-                            PALETTE["accent_secondary"] if "Combined" not in k else PALETTE["accent_primary"]
+                            "#93C5FD" if "Combined" not in k else PALETTE["accent_primary"]
                             for k, _ in rec_items
                         ],
                         text=[f"{v:.1%}" for _, v in rec_items],
                         textposition="outside",
+                        textfont=dict(family="IBM Plex Mono, monospace", size=11, color="#0F172A"),
                     )
                 )
-                apply_editorial_plotly_layout(fig_mb, title="Detection Recall: Siloed vs Combined (%)", height=310, show_legend=False)
-                fig_mb.update_yaxes(range=[0, 110])
+                apply_editorial_plotly_layout(fig_mb, title="Detection Recall: Siloed vs Combined (%)", height=320, show_legend=False)
+                fig_mb.update_yaxes(range=[0, 114])
                 st.plotly_chart(fig_mb, width='stretch')
 
     # 4. ABLATION & EVALUATION
@@ -267,14 +310,14 @@ def render_simulation_lab(ctx: PipelineContext) -> None:
                     ("Best Paradigm", "MULENET5", "Network + Temporal + ML + Lifecycle"),
                 ]
             )
-            st.dataframe(eval_df, width='stretch', hide_index=True)
+            render_styled_table(eval_df)
 
             if not eval_df.empty:
                 fig_ab = go.Figure()
-                fig_ab.add_trace(go.Bar(name="Precision", x=eval_df["model"], y=eval_df["precision"], marker_color=PALETTE["accent_secondary"]))
+                fig_ab.add_trace(go.Bar(name="Precision", x=eval_df["model"], y=eval_df["precision"], marker_color="#93C5FD"))
                 fig_ab.add_trace(go.Bar(name="Recall", x=eval_df["model"], y=eval_df["recall"], marker_color=PALETTE["accent_primary"]))
-                fig_ab.add_trace(go.Bar(name="F1-Score", x=eval_df["model"], y=eval_df["f1_score"], marker_color=PALETTE["risk_high"]))
+                fig_ab.add_trace(go.Bar(name="F1-Score", x=eval_df["model"], y=eval_df["f1_score"], marker_color="#1E3A8A"))
                 fig_ab.update_layout(barmode="group")
-                apply_editorial_plotly_layout(fig_ab, title="Ablation Comparison Across Detection Paradigms", height=350)
-                fig_ab.update_yaxes(range=[0, 1.1])
+                apply_editorial_plotly_layout(fig_ab, title="Ablation Comparison Across Detection Paradigms", height=360)
+                fig_ab.update_yaxes(range=[0, 1.12])
                 st.plotly_chart(fig_ab, width='stretch')

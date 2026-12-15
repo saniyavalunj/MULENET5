@@ -14,18 +14,20 @@ load_dotenv(BASE_DIR / ".env")
 
 
 PALETTE: Dict[str, str] = {
-    "bg_main": "#F5F5F0",
+    "bg_main": "#F4F8FD",
     "surface": "#FFFFFF",
-    "surface_alt": "#FAFAF7",
-    "text_primary": "#202522",
-    "text_secondary": "#777D78",
-    "accent_primary": "#245B48",
-    "accent_secondary": "#91A99A",
-    "border": "#E3E5DF",
-    "risk_critical": "#B94D48",
-    "risk_high": "#C77A3B",
-    "risk_medium": "#C4A04A",
-    "risk_low": "#72947B",
+    "surface_alt": "#F8FAFC",
+    "text_primary": "#0F172A",
+    "text_secondary": "#334155",
+    "accent_primary": "#2563EB",
+    "accent_secondary": "#60A5FA",
+    "navy_dark": "#0F294A",
+    "table_header": "#1E3A8A",
+    "border": "#DBEAFE",
+    "risk_critical": "#DC2626",
+    "risk_high": "#EA580C",
+    "risk_medium": "#D97706",
+    "risk_low": "#16A34A",
 }
 
 RISK_ORDER = ["Critical", "High", "Medium", "Low"]

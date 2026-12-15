@@ -14,6 +14,7 @@ from dashboard.styles import (
     render_kpi_strip,
     render_page_header,
     render_section_label,
+    render_styled_table,
 )
 from modules.pipeline import PipelineContext
 from modules.temporal_analysis import build_time_travel_snapshot, generate_timeline_checkpoints
@@ -148,7 +149,7 @@ def render_time_replay(ctx: PipelineContext) -> None:
 
         render_section_label("Window Transaction Events")
         if not snap.recent_events.empty:
-            st.dataframe(
+            render_styled_table(
                 snap.recent_events[
                     ["transaction_timestamp", "sender_account", "receiver_account", "transaction_amount"]
                 ].rename(
@@ -159,8 +160,6 @@ def render_time_replay(ctx: PipelineContext) -> None:
                         "transaction_amount": "Amount",
                     }
                 ),
-                width='stretch',
-                hide_index=True,
                 height=340,
             )
         else:

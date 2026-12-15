@@ -11,6 +11,7 @@ from dashboard.styles import (
     render_kpi_strip,
     render_page_header,
     render_section_label,
+    render_styled_table,
 )
 from modules.pipeline import PipelineContext
 from modules.taint_analysis import run_taint_analysis
@@ -95,7 +96,7 @@ def render_taint_dashboard(ctx: PipelineContext) -> None:
             for n in nodes
         ]
         link_colors = [
-            "rgba(185, 77, 72, 0.35)" if pct >= 60 else "rgba(199, 122, 59, 0.28)"
+            "rgba(220, 38, 38, 0.35)" if pct >= 60 else "rgba(37, 99, 235, 0.28)"
             for pct in agg["avg_pct"]
         ]
 
@@ -128,7 +129,7 @@ def render_taint_dashboard(ctx: PipelineContext) -> None:
         acct_t = taint_res.account_taint_df
         exposed = acct_t[acct_t["taint_percentage"] > 0.0].copy()
         if not exposed.empty:
-            st.dataframe(
+            render_styled_table(
                 exposed[
                     [
                         "account_id",
@@ -139,9 +140,7 @@ def render_taint_dashboard(ctx: PipelineContext) -> None:
                         "hop_distance",
                     ]
                 ],
-                width='stretch',
-                hide_index=True,
-                height=320,
+                height=340,
             )
         else:
             st.caption("No tainted accounts.")
@@ -149,7 +148,7 @@ def render_taint_dashboard(ctx: PipelineContext) -> None:
     with col_b:
         render_section_label("Chronological Tainted Transfer Ledger")
         if not flows_df.empty:
-            st.dataframe(
+            render_styled_table(
                 flows_df.sort_values("timestamp")[
                     [
                         "transaction_id",
@@ -162,9 +161,7 @@ def render_taint_dashboard(ctx: PipelineContext) -> None:
                         "hop_from_seed",
                     ]
                 ],
-                width='stretch',
-                hide_index=True,
-                height=320,
+                height=340,
             )
         else:
             st.caption("No tainted transfers recorded.")
