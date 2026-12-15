@@ -14,7 +14,7 @@ load_dotenv(BASE_DIR / ".env")
 
 
 PALETTE: Dict[str, str] = {
-    "bg_main": "#F4F8FD",
+    "bg_main": "#DBEAFE",
     "surface": "#FFFFFF",
     "surface_alt": "#F8FAFC",
     "text_primary": "#0F172A",
@@ -23,7 +23,7 @@ PALETTE: Dict[str, str] = {
     "accent_secondary": "#60A5FA",
     "navy_dark": "#0F294A",
     "table_header": "#1E3A8A",
-    "border": "#DBEAFE",
+    "border": "#BFDBFE",
     "risk_critical": "#DC2626",
     "risk_high": "#EA580C",
     "risk_medium": "#D97706",

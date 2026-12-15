@@ -72,19 +72,19 @@ def main() -> None:
             label_visibility="collapsed",
         )
 
-        st.markdown("<hr style='margin:0.85rem 0; border-color:rgba(147, 197, 253, 0.25);'>", unsafe_allow_html=True)
+        st.markdown("<hr style='margin:0.85rem 0; border-color:#CBD5E1;'>", unsafe_allow_html=True)
 
-        # Bottom operational status block (crisp light text on deep navy sidebar)
+        # Bottom operational status block (high-contrast dark navy on crisp white sidebar)
         st.markdown(
             f"""
-            <div style="font-size:0.78rem; color:#CBD5E1; line-height:1.6;">
-                <div style="font-weight:700; color:#93C5FD; letter-spacing:0.06em; margin-bottom:0.25rem;">SYSTEM STATUS</div>
-                <div>Dataset: <span class="mn-mono" style="color:#FFFFFF;">{ctx.dataset_name}</span></div>
-                <div>Transactions: <span class="mn-mono" style="color:#FFFFFF;">{len(ctx.clean_df):,}</span></div>
-                <div>Accounts: <span class="mn-mono" style="color:#FFFFFF;">{len(ctx.scored_accounts):,}</span></div>
-                <div>Compute Time: <span class="mn-mono" style="color:#FFFFFF;">{ctx.processing_seconds:.2f}s</span></div>
-                <div style="margin-top:0.65rem; padding-top:0.55rem; border-top:1px solid rgba(147, 197, 253, 0.25); color:#E2E8F0;">
-                    <strong style="color:#FFFFFF;">AML Desk 04</strong> · Senior Investigator
+            <div class="mn-sys-status" style="font-size:0.8rem; color:#334155; line-height:1.65;">
+                <div style="font-weight:700; color:#1E3A8A; letter-spacing:0.06em; margin-bottom:0.28rem;">SYSTEM STATUS</div>
+                <div>Dataset: <span class="mn-mono" style="color:#0F172A; font-weight:600;">{ctx.dataset_name}</span></div>
+                <div>Transactions: <span class="mn-mono" style="color:#0F172A; font-weight:600;">{len(ctx.clean_df):,}</span></div>
+                <div>Accounts: <span class="mn-mono" style="color:#0F172A; font-weight:600;">{len(ctx.scored_accounts):,}</span></div>
+                <div>Compute Time: <span class="mn-mono" style="color:#0F172A; font-weight:600;">{ctx.processing_seconds:.2f}s</span></div>
+                <div style="margin-top:0.65rem; padding-top:0.55rem; border-top:1px solid #E2E8F0; color:#334155;">
+                    <strong style="color:#0F172A;">AML Desk 04</strong> · Senior Investigator
                 </div>
             </div>
             """,

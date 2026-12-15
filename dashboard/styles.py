@@ -65,31 +65,45 @@ def inject_custom_css() -> None:
             color: {PALETTE['text_primary']};
         }}
 
-        /* Main application canvas */
-        .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{
-            background-color: {PALETTE['bg_main']} !important;
+        /* Main application canvas: unmistakable soft blue gradient */
+        html, body,
+        .stApp,
+        [data-testid="stAppViewContainer"],
+        [data-testid="stMain"],
+        section.main,
+        .main {{
+            background: linear-gradient(180deg, #DBEAFE 0%, #EFF6FF 100%) !important;
+            background-color: #DBEAFE !important;
+            background-attachment: fixed !important;
             color: {PALETTE['text_primary']} !important;
         }}
 
-        /* Top header bar: replace dark/black header with crisp Blue & White */
-        header[data-testid="stHeader"] {{
-            background-color: {PALETTE['surface']} !important;
-            border-bottom: 1px solid {PALETTE['border']} !important;
-            color: {PALETTE['text_primary']} !important;
-            box-shadow: 0 1px 4px rgba(15, 41, 74, 0.04);
+        /* Top header bar: seamlessly match soft blue background */
+        header[data-testid="stHeader"],
+        [data-testid="stHeader"],
+        [data-testid="stToolbar"] {{
+            background: #DBEAFE !important;
+            background-color: #DBEAFE !important;
+            border-bottom: 1px solid #BFDBFE !important;
+            color: #0F172A !important;
+            box-shadow: none !important;
         }}
 
         header[data-testid="stHeader"] button,
-        header[data-testid="stHeader"] svg {{
-            color: {PALETTE['navy_dark']} !important;
-            fill: {PALETTE['navy_dark']} !important;
+        header[data-testid="stHeader"] svg,
+        [data-testid="stToolbar"] button,
+        [data-testid="stToolbar"] svg {{
+            color: #0F172A !important;
+            fill: #0F172A !important;
         }}
 
-        /* Generous top padding so page title is never clipped by header bar */
+        /* Generous top padding so page title never clips behind top header bar */
         .block-container,
-        [data-testid="stMainBlockContainer"] {{
-            padding-top: 3.6rem !important;
-            padding-bottom: 2.5rem !important;
+        .stMainBlockContainer,
+        [data-testid="stMainBlockContainer"],
+        section.main > div.block-container {{
+            padding-top: 5.0rem !important;
+            padding-bottom: 2.75rem !important;
             padding-left: 2.25rem !important;
             padding-right: 2.25rem !important;
             max-width: 1460px;
@@ -243,47 +257,71 @@ def inject_custom_css() -> None:
             margin: 0.65rem 0 1rem 0;
         }}
 
-        /* Deep Navy Blue Sidebar with crisp white bold navigation */
+        /* Crisp White Sidebar with high-contrast dark navy text & royal blue active highlight */
+        section[data-testid="stSidebar"],
+        [data-testid="stSidebar"],
+        [data-testid="stSidebarContent"],
+        [data-testid="stSidebarUserContent"] {{
+            background-color: #FFFFFF !important;
+            background: #FFFFFF !important;
+            color: #0F172A !important;
+        }}
+
         section[data-testid="stSidebar"] {{
-            background-color: {PALETTE['navy_dark']} !important;
-            border-right: 1px solid #1E3A8A !important;
+            border-right: 1px solid #BFDBFE !important;
+            box-shadow: 2px 0 10px rgba(15, 41, 74, 0.04);
         }}
 
-        section[data-testid="stSidebar"] > div {{
-            background-color: {PALETTE['navy_dark']} !important;
-        }}
-
-        section[data-testid="stSidebar"] .block-container {{
+        section[data-testid="stSidebar"] .block-container,
+        [data-testid="stSidebarUserContent"] {{
             padding-top: 1.5rem !important;
             padding-left: 1rem !important;
             padding-right: 1rem !important;
         }}
 
         section[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] svg {{
-            color: #FFFFFF !important;
-            fill: #FFFFFF !important;
+            color: #0F172A !important;
+            fill: #0F172A !important;
+        }}
+
+        section[data-testid="stSidebar"] p,
+        section[data-testid="stSidebar"] span,
+        section[data-testid="stSidebar"] div,
+        section[data-testid="stSidebar"] label {{
+            color: #0F172A;
         }}
 
         .mn-brand {{
             font-family: 'DM Sans', sans-serif;
-            font-size: 1.32rem;
-            font-weight: 700;
+            font-size: 1.35rem;
+            font-weight: 800;
             letter-spacing: 0.08em;
-            color: #FFFFFF;
+            color: #1E3A8A !important;
             margin-bottom: 0.15rem;
         }}
 
         .mn-brand-sub {{
-            font-size: 0.76rem;
-            color: #BFDBFE;
+            font-size: 0.77rem;
+            font-weight: 500;
+            color: #334155 !important;
             margin-bottom: 0.95rem;
             padding-bottom: 0.8rem;
-            border-bottom: 1px solid rgba(147, 197, 253, 0.25);
+            border-bottom: 1px solid #E2E8F0;
         }}
 
-        /* Sidebar radio navigation items: high-contrast white & royal blue active pill */
+        .mn-sys-status,
+        .mn-sys-status div {{
+            color: #334155 !important;
+        }}
+
+        .mn-sys-status .mn-mono,
+        .mn-sys-status strong {{
+            color: #0F172A !important;
+        }}
+
+        /* Sidebar radio navigation items: high-contrast dark navy text & royal blue active pill */
         section[data-testid="stSidebar"] div[role="radiogroup"] {{
-            gap: 0.28rem !important;
+            gap: 0.25rem !important;
         }}
 
         section[data-testid="stSidebar"] div[role="radiogroup"] label {{
@@ -298,14 +336,14 @@ def inject_custom_css() -> None:
         }}
 
         section[data-testid="stSidebar"] div[role="radiogroup"] label:hover {{
-            background-color: rgba(37, 99, 235, 0.28) !important;
-            border-color: rgba(96, 165, 250, 0.45) !important;
+            background-color: #EFF6FF !important;
+            border-color: #BFDBFE !important;
         }}
 
         section[data-testid="stSidebar"] div[role="radiogroup"] label p,
         section[data-testid="stSidebar"] div[role="radiogroup"] label span,
         section[data-testid="stSidebar"] div[role="radiogroup"] label div {{
-            color: #F1F5F9 !important;
+            color: #0F172A !important;
             font-weight: 600 !important;
             font-size: 0.88rem !important;
             opacity: 1 !important;
@@ -314,13 +352,17 @@ def inject_custom_css() -> None:
         /* Selected active radio item */
         section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked),
         section[data-testid="stSidebar"] div[role="radiogroup"] label[data-checked="true"] {{
-            background-color: {PALETTE['accent_primary']} !important;
-            border-color: #60A5FA !important;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+            background-color: #2563EB !important;
+            border-color: #1D4ED8 !important;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.22);
         }}
 
         section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) p,
-        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-checked="true"] p {{
+        section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) span,
+        section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) div,
+        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-checked="true"] p,
+        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-checked="true"] span,
+        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-checked="true"] div {{
             color: #FFFFFF !important;
             font-weight: 700 !important;
         }}
