@@ -18,7 +18,12 @@ def _compute_holding_and_passthrough(
     df: pd.DataFrame,
     rapid_hours: float = DEFAULT_CONFIG.rapid_transfer_hours,
 ) -> Dict[str, Dict[str, float]]:
-    """Estimate average holding time and rapid pass-through ratio per account without future leakage."""
+    """Estimate holding time and rapid pass-through ratio via FIFO lot matching without double-counting.
+
+    Each incoming deposit forms a chronological lot with `remaining_amt`. Outgoing transfers
+    consume available prior lots in FIFO order so no incoming rupee is ever counted twice and
+    matched pass-through flow cannot exceed available incoming funds.
+    """
     if df.empty:
         return {}
 
@@ -38,33 +43,56 @@ def _compute_holding_and_passthrough(
     for acct in all_accounts:
         ins = inflows.get(acct, [])
         outs = outflows.get(acct, [])
-        holding_times = []
-        rapid_out_amt = 0.0
+
+        # FIFO queue of [in_ts, remaining_amount] for prior inflows
+        lot_queue: list[list[object]] = []
+        in_idx = 0
+        weighted_hold_sum = 0.0
+        matched_total_amt = 0.0
+        rapid_matched_amt = 0.0
+        min_hold = 999.0
+        rapid_tx_hits = 0
         total_out_amt = sum(a for _, a in outs)
 
-        # Match each outgoing transfer to the most recent prior incoming transfer (FIFO/nearest-prior)
-        in_idx = 0
-        last_in_ts = None
         for out_ts, out_amt in outs:
             while in_idx < len(ins) and ins[in_idx][0] <= out_ts:
-                last_in_ts = ins[in_idx][0]
+                lot_queue.append([ins[in_idx][0], float(ins[in_idx][1])])
                 in_idx += 1
-            if last_in_ts is not None:
-                dt_h = (out_ts - last_in_ts).total_seconds() / 3600.0
-                holding_times.append(dt_h)
-                if dt_h <= rapid_hours:
-                    rapid_out_amt += out_amt
 
-        avg_hold = float(np.mean(holding_times)) if holding_times else 999.0
-        min_hold = float(np.min(holding_times)) if holding_times else 999.0
-        rapid_ratio = safe_divide(rapid_out_amt, total_out_amt, 0.0)
+            needed = float(out_amt)
+            tx_had_rapid_lot = False
+            while needed > 1e-9 and lot_queue:
+                lot_ts = lot_queue[0][0]
+                lot_rem = float(lot_queue[0][1])
+                take = min(needed, lot_rem)
+                dt_h = (out_ts - lot_ts).total_seconds() / 3600.0
+
+                weighted_hold_sum += dt_h * take
+                matched_total_amt += take
+                if dt_h < min_hold:
+                    min_hold = dt_h
+                if dt_h <= rapid_hours:
+                    rapid_matched_amt += take
+                    tx_had_rapid_lot = True
+
+                needed -= take
+                lot_rem -= take
+                if lot_rem <= 1e-9:
+                    lot_queue.pop(0)
+                else:
+                    lot_queue[0][1] = lot_rem
+
+            if tx_had_rapid_lot:
+                rapid_tx_hits += 1
+
+        avg_hold = (weighted_hold_sum / matched_total_amt) if matched_total_amt > 1e-9 else 999.0
+        rapid_ratio = safe_divide(rapid_matched_amt, total_out_amt, 0.0)
         stats[acct] = {
             "avg_holding_time_hours": round(avg_hold, 2),
             "min_holding_time_hours": round(min_hold, 2),
+            "rapid_passthrough_amount": round(rapid_matched_amt, 2),
             "rapid_passthrough_ratio": round(min(rapid_ratio, 1.0), 4),
-            "matched_passthrough_count": len(
-                [h for h in holding_times if h <= rapid_hours]
-            ),
+            "matched_passthrough_count": int(rapid_tx_hits),
         }
     return stats
 
@@ -198,6 +226,7 @@ def extract_account_features(
                 "consolidation_ratio": round(consolidation_ratio, 4),
                 "avg_holding_time_hours": h.get("avg_holding_time_hours", 999.0),
                 "min_holding_time_hours": h.get("min_holding_time_hours", 999.0),
+                "rapid_passthrough_amount": h.get("rapid_passthrough_amount", 0.0),
                 "rapid_passthrough_ratio": h.get("rapid_passthrough_ratio", 0.0),
                 "matched_passthrough_count": h.get("matched_passthrough_count", 0),
                 "active_days": b.get("active_days", 1),

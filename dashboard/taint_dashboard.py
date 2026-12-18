@@ -136,10 +136,23 @@ def render_taint_dashboard(ctx: PipelineContext) -> None:
                         "taint_role",
                         "taint_percentage",
                         "tainted_in_amount",
+                        "legitimate_in_amount",
+                        "opening_clean_balance",
                         "tainted_out_amount",
                         "hop_distance",
                     ]
-                ],
+                ].rename(
+                    columns={
+                        "account_id": "Account",
+                        "taint_role": "Taint Role",
+                        "taint_percentage": "Taint %",
+                        "tainted_in_amount": "Tainted In",
+                        "legitimate_in_amount": "Clean In",
+                        "opening_clean_balance": "Opening Clean",
+                        "tainted_out_amount": "Tainted Out",
+                        "hop_distance": "Hops",
+                    }
+                ),
                 height=340,
             )
         else:

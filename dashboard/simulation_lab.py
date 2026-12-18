@@ -17,6 +17,7 @@ from dashboard.styles import (
 from modules.counterfactual import run_counterfactual_analysis
 from modules.evaluation import evaluate_detection_ablation
 from modules.freeze_simulator import simulate_account_freeze
+from modules.graph_builder import build_transaction_graph
 from modules.multi_bank import run_multi_bank_simulation
 from modules.pipeline import PipelineContext
 from utils.config import PALETTE
@@ -59,8 +60,26 @@ def render_simulation_lab(ctx: PipelineContext) -> None:
         if not cand_accounts:
             cand_accounts = ctx.scored_accounts["account_id"].head(15).tolist()
 
-        # Run initial baseline to get recommended choke points
-        base_probe = simulate_account_freeze(ctx.graph, ctx.scored_accounts, restricted_accounts=[])
+        # Timing-aware freeze timestamp selector (transactions <= freeze_ts already settled)
+        ts_sorted = ctx.clean_df["transaction_timestamp"].sort_values().reset_index(drop=True)
+        t_choices = pd.date_range(start=ts_sorted.iloc[0], end=ts_sorted.iloc[-1], periods=12)
+        default_freeze_idx = min(3, len(t_choices) - 2) if len(t_choices) >= 3 else 0
+        freeze_ts_idx = st.select_slider(
+            "Simulated Freeze Effective Timestamp (Prior Transactions Already Settled)",
+            options=list(range(len(t_choices))),
+            value=default_freeze_idx,
+            format_func=lambda i: t_choices[i].strftime("%Y-%m-%d %H:%M"),
+        )
+        freeze_ts = pd.Timestamp(t_choices[freeze_ts_idx])
+
+        # Run initial baseline at selected freeze timestamp to get recommended choke points
+        base_probe = simulate_account_freeze(
+            ctx.graph,
+            ctx.scored_accounts,
+            restricted_accounts=[],
+            df=ctx.clean_df,
+            freeze_timestamp=freeze_ts,
+        )
         top_choke = [r["account_id"] for r in base_probe.recommended_chokepoints[:3]]
 
         c1, c2 = st.columns([2.2, 1.0])
@@ -71,7 +90,7 @@ def render_simulation_lab(ctx: PipelineContext) -> None:
                 default=[a for a in top_choke if a in ctx.scored_accounts["account_id"].values],
             )
         with c2:
-            st.markdown("**Top Greedy Choke-Points**")
+            st.markdown("**Top Greedy Choke-Points (Post-Freeze)**")
             if base_probe.recommended_chokepoints:
                 choke_df = pd.DataFrame(base_probe.recommended_chokepoints).rename(
                     columns={
@@ -82,20 +101,28 @@ def render_simulation_lab(ctx: PipelineContext) -> None:
                 )
                 render_styled_table(choke_df, height=165)
 
-        sim_res = simulate_account_freeze(ctx.graph, ctx.scored_accounts, restricted_accounts=selected_freeze)
+        sim_res = simulate_account_freeze(
+            ctx.graph,
+            ctx.scored_accounts,
+            restricted_accounts=selected_freeze,
+            df=ctx.clean_df,
+            freeze_timestamp=freeze_ts,
+        )
 
         render_kpi_strip(
             [
-                ("Baseline Suspicious Max Flow", format_currency(sim_res.baseline_max_flow), f"{sim_res.baseline_reachable_paths} reachable path(s)"),
-                ("Post-Restriction Max Flow", format_currency(sim_res.post_freeze_max_flow), f"{sim_res.remaining_reachable_paths} remaining path(s)"),
-                ("Estimated Flow Disrupted", format_currency(sim_res.disrupted_flow_amount), f"{sim_res.disruption_pct:.1f}% reduction"),
-                ("Accounts Restricted (Sim)", f"{len(sim_res.restricted_accounts)}", ", ".join(sim_res.restricted_accounts[:3]) or "None"),
+                ("Already Moved (Pre-Freeze)", format_currency(sim_res.already_moved_flow), f"{sim_res.pre_freeze_tx_count} tx settled before {freeze_ts.strftime('%m-%d %H:%M')} (not preventable)"),
+                ("Post-Freeze Baseline Max Flow", format_currency(sim_res.baseline_max_flow), f"{sim_res.baseline_reachable_paths} chronological path(s)"),
+                ("Post-Freeze Residual Max Flow", format_currency(sim_res.post_freeze_max_flow), f"{sim_res.remaining_reachable_paths} remaining path(s)"),
+                ("Theoretical Preventable Flow", format_currency(sim_res.disrupted_flow_amount), f"{sim_res.disruption_pct:.1f}% post-freeze reduction (sim only)"),
             ]
         )
 
-        # Before vs After Network Visualization on suspicious neighborhood
-        susp_nodes = set(ctx.scored_accounts[ctx.scored_accounts["risk_score"] >= 45.0]["account_id"].tolist()) | set(sim_res.source_accounts) | set(sim_res.sink_accounts)
-        sub_before = ctx.graph.subgraph(susp_nodes).copy()
+        # Before vs After Network Visualization strictly on post-freeze flows
+        post_df_viz = ctx.clean_df[ctx.clean_df["transaction_timestamp"] > freeze_ts]
+        post_G_viz = build_transaction_graph(post_df_viz)
+        susp_nodes = (set(ctx.scored_accounts[ctx.scored_accounts["risk_score"] >= 45.0]["account_id"].tolist()) | set(sim_res.source_accounts) | set(sim_res.sink_accounts)) & set(post_G_viz.nodes())
+        sub_before = post_G_viz.subgraph(susp_nodes).copy()
         sub_after = sub_before.subgraph([n for n in sub_before.nodes() if n not in set(selected_freeze)]).copy()
         shared_pos = compute_clustered_layout(sub_before)
 

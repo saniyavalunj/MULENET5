@@ -204,24 +204,30 @@ def run_isolation_forest(
     df["ml_anomaly_score"] = anomaly_score.round(2)
     df["ml_is_outlier"] = is_iso_outlier
 
-    # Compute per-account feature attributions using SHAP TreeExplainer when available, else z-score fallback
+    # Compute per-account feature attributions using SHAP TreeExplainer when available,
+    # otherwise fall back to signed risk-aligned standardized deviation (explicitly labeled).
     shap_values_matrix = None
-    explanation_method = "Standardized Deviation Attribution"
+    explanation_method = "Signed Standardized Feature Deviation (SHAP Fallback)"
     if HAS_SHAP and len(df) >= 5:
         try:
             explainer = shap.TreeExplainer(iso)
             sv = explainer.shap_values(X_scaled)
             if isinstance(sv, list):
                 sv = sv[0]
-            # In IsolationForest, negative SHAP pushes toward anomaly (-1), so negate so positive = raises anomaly risk
-            shap_values_matrix = -np.asarray(sv, dtype=float)
-            explanation_method = "SHAP TreeExplainer (Isolation Forest)"
+            candidate = -np.asarray(sv, dtype=float)
+            if candidate.shape == X_scaled.shape and np.all(np.isfinite(candidate)) and float(np.max(np.abs(candidate))) > 1e-9:
+                shap_values_matrix = candidate
+                explanation_method = "SHAP TreeExplainer (Isolation Forest)"
         except Exception:
             shap_values_matrix = None
 
     if shap_values_matrix is None:
-        # Fallback: magnitude-weighted standardized deviation oriented by risk direction
-        shap_values_matrix = np.abs(X_scaled)
+        # Signed deviation: lower holding time increases risk; higher values of other features increase risk
+        signs = np.array(
+            [-1.0 if col == "avg_holding_time_hours" else 1.0 for col in avail_cols],
+            dtype=float,
+        )
+        shap_values_matrix = X_scaled * signs
 
     top_drivers: List[List[Dict[str, float | str]]] = []
     for i in range(len(df)):

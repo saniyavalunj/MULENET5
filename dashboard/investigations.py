@@ -87,6 +87,48 @@ def render_investigations(ctx: PipelineContext) -> None:
         unsafe_allow_html=True,
     )
 
+    trail = ctx.clean_df[
+        ctx.clean_df["transaction_id"].isin(case.tx_ids)
+    ].sort_values("transaction_timestamp")
+
+    tx_state_key = f"selected_trail_tx_{case.case_id}"
+    selected_tx_edge = None
+    if not trail.empty:
+        tx_choices = ["(None — show full case network)"] + [
+            f"{r.transaction_id} | {format_timestamp(r.transaction_timestamp)} | {r.sender_account} -> {r.receiver_account} | {format_currency(r.transaction_amount)}"
+            for r in trail.itertuples(index=False)
+        ]
+        prev_choice = st.session_state.get(tx_state_key, tx_choices[0])
+        if prev_choice not in tx_choices:
+            prev_choice = tx_choices[0]
+        sel_col1, sel_col2 = st.columns([3.8, 1.0])
+        with sel_col1:
+            chosen_tx_lbl = st.selectbox(
+                "Synchronize Transaction with Network Graph (Select to Highlight Edge)",
+                options=tx_choices,
+                index=tx_choices.index(prev_choice),
+                key=tx_state_key,
+            )
+        with sel_col2:
+            st.markdown("<div style='height:1.65rem;'></div>", unsafe_allow_html=True)
+            if st.button("Clear Highlight", key=f"clear_tx_{case.case_id}", width='stretch'):
+                st.session_state[tx_state_key] = tx_choices[0]
+                st.rerun()
+
+        if chosen_tx_lbl != tx_choices[0]:
+            picked_tx_id = chosen_tx_lbl.split(" | ")[0]
+            tx_row = trail[trail["transaction_id"] == picked_tx_id].iloc[0]
+            selected_tx_edge = {
+                "transaction_id": str(tx_row["transaction_id"]),
+                "sender_account": str(tx_row["sender_account"]),
+                "receiver_account": str(tx_row["receiver_account"]),
+                "transaction_amount": float(tx_row["transaction_amount"]),
+                "transaction_timestamp": format_timestamp(tx_row["transaction_timestamp"]),
+                "transaction_type": str(tx_row.get("transaction_type", "TRANSFER")),
+                "originating_bank": str(tx_row.get("originating_bank", "")),
+                "receiving_bank": str(tx_row.get("receiving_bank", "")),
+            }
+
     left_col, right_col = st.columns([1.45, 1.0], gap="large")
     with left_col:
         # Include 1-hop context around case accounts if single-hub case
@@ -101,11 +143,28 @@ def render_investigations(ctx: PipelineContext) -> None:
             ctx.scored_accounts,
             pos=compute_clustered_layout(sub_g),
             highlighted_nodes=set(case.accounts),
+            selected_tx_edge=selected_tx_edge,
             show_all_labels=True,
             height=420,
             title=f"{case.case_id} Network Topology",
         )
         st.plotly_chart(fig_case, width='stretch')
+
+        if selected_tx_edge is not None:
+            st.markdown(
+                f"""
+                <div class="mn-panel" style="padding:0.7rem 0.95rem; border-left:4px solid #2563EB;">
+                    <div class="mn-card-title">Selected Edge: {selected_tx_edge['transaction_id']} · {selected_tx_edge['sender_account']} → {selected_tx_edge['receiver_account']}</div>
+                    <div class="mn-card-meta">
+                        Amount: <span class="mn-mono">{format_currency(selected_tx_edge['transaction_amount'])}</span> ·
+                        Time: <span class="mn-mono">{selected_tx_edge['transaction_timestamp']}</span> ·
+                        Type: <span class="mn-mono">{selected_tx_edge['transaction_type']}</span>
+                        ({selected_tx_edge['originating_bank']} → {selected_tx_edge['receiving_bank']})
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
         if case.suspicious_paths:
             st.markdown("**Key Suspicious Paths**")
@@ -165,10 +224,8 @@ def render_investigations(ctx: PipelineContext) -> None:
             )
 
     render_section_label("Chronological Transaction Trail")
-    trail = ctx.clean_df[
-        ctx.clean_df["transaction_id"].isin(case.tx_ids)
-    ].sort_values("transaction_timestamp")
     if not trail.empty:
+        hl_pair = ("transaction_id", selected_tx_edge["transaction_id"]) if selected_tx_edge else None
         render_styled_table(
             trail[
                 [
@@ -183,4 +240,5 @@ def render_investigations(ctx: PipelineContext) -> None:
                 ]
             ],
             height=280,
+            highlight_match=hl_pair,
         )

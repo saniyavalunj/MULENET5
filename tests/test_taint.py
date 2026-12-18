@@ -1,4 +1,4 @@
-"""Tests for taint conservation, temporal cutoff safety, freeze sim, counterfactuals, multi-bank & PDF."""
+"""Tests for mixed taint balance accounting, temporal cutoff safety, timing-aware freeze sim & PDF."""
 
 from __future__ import annotations
 
@@ -22,8 +22,6 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
 def test_taint_proportional_accounting_no_double_counting():
-    # A receives 10,000 tainted from SEED; sends 6,000 to B and 4,000 to C.
-    # Total tainted outflow from A must not exceed 10,000 * haircut.
     csv_buf = io.StringIO(
         "transaction_id,sender_account,receiver_account,transaction_amount,transaction_timestamp\n"
         "T1,SEED,A,10000,2026-11-01 10:00:00\n"
@@ -41,25 +39,69 @@ def test_taint_proportional_accounting_no_double_counting():
     assert acct_map.at["A", "retained_tainted_balance"] == 0.0
 
 
+def test_taint_mixed_opening_balance_and_balance_cap():
+    # Account A starts with 1,000 clean opening balance + receives 500 from SEED = 1,500 total (33.3% tainted).
+    # When A sends 600 to B, only 200 (33.3%) is tainted, and A retains 300 tainted + 600 clean.
+    # Sending 5,000 with enforce_available_balance=True cannot exceed remaining 900 available.
+    csv_buf = io.StringIO(
+        "transaction_id,sender_account,receiver_account,transaction_amount,transaction_timestamp\n"
+        "T1,SEED,A,500,2026-11-01 10:00:00\n"
+        "T2,A,B,600,2026-11-01 11:00:00\n"
+        "T3,A,C,5000,2026-11-01 12:00:00\n"
+    )
+    ing = load_transactions_csv(csv_buf, "mixed_taint.csv")
+    prep = preprocess_transactions(ing)
+    res = run_taint_analysis(
+        prep.clean_df,
+        seed_accounts=["SEED"],
+        hop_haircut=1.0,
+        opening_clean_balances={"A": 1000.0},
+        enforce_available_balance=True,
+    )
+    acct_map = res.account_taint_df.set_index("account_id")
+    assert abs(acct_map.at["A", "taint_percentage"] - 33.3) < 0.2
+    assert abs(acct_map.at["B", "tainted_in_amount"] - 200.0) < 0.5
+    # C could receive at most A's remaining 900 available (300 tainted + 600 clean), NOT 5,000
+    assert abs(acct_map.at["C", "tainted_in_amount"] - 300.0) < 0.5
+    assert abs(acct_map.at["C", "legitimate_in_amount"] - 600.0) < 0.5
+
+
 def test_time_travel_snapshot_has_no_future_leakage():
     ing = load_transactions_csv(ROOT_DIR / "data" / "sample_transactions.csv", "sample.csv")
     prep = preprocess_transactions(ing)
-    mid_ts = prep.clean_df["transaction_timestamp"].median()
-    snap = build_time_travel_snapshot(prep.clean_df, cutoff_ts=mid_ts)
-    assert snap.tx_count <= len(prep.clean_df)
-    if not snap.recent_events.empty:
-        assert snap.recent_events["transaction_timestamp"].max() <= mid_ts
+
+    # Day 10: MULE_DORM_01 only had its Day 1 150-INR tx -> must be DORMANT & Low risk (no future burst leakage)
+    snap_day10 = build_time_travel_snapshot(prep.clean_df, cutoff_ts=pd.Timestamp("2026-11-10 23:59:00"))
+    assert snap_day10.recent_events["transaction_timestamp"].max() <= pd.Timestamp("2026-11-10 23:59:00")
+    d10_row = snap_day10.scored_accounts[snap_day10.scored_accounts["account_id"] == "MULE_DORM_01"].iloc[0]
+    assert d10_row["lifecycle_stage"] == "DORMANT"
+    assert d10_row["risk_score"] < 35.0
+
+    # Day 27: MULE_DORM_01 has completed its Day 16-19 burst and gone silent -> ABANDONED & High risk
+    snap_day27 = build_time_travel_snapshot(prep.clean_df, cutoff_ts=pd.Timestamp("2026-11-27 23:59:00"))
+    d27_row = snap_day27.scored_accounts[snap_day27.scored_accounts["account_id"] == "MULE_DORM_01"].iloc[0]
+    assert d27_row["lifecycle_stage"] == "ABANDONED"
+    assert d27_row["risk_score"] >= 58.0
 
 
-def test_simulations_and_pdf_export():
-    ing = load_transactions_csv(ROOT_DIR / "data" / "sample_transactions.csv", "sample.csv")
+def test_simulations_timing_and_pdf_export():
+    ing = load_transactions_csv(ROOT_DIR / "data" / "sample_transactions.csv", "sample_transactions.csv")
     gt = pd.read_csv(ROOT_DIR / "data" / "sample_ground_truth.csv")
     ctx = run_full_pipeline(ing, ground_truth_df=gt, persist_run=False)
 
-    frz = simulate_account_freeze(ctx.graph, ctx.scored_accounts, ["MULE_RING_03", "LAY_M2"])
-    assert frz.baseline_max_flow > 0
-    assert frz.post_freeze_max_flow <= frz.baseline_max_flow
-    assert frz.disrupted_flow_amount >= 0
+    # Timing-aware freeze: freezing before layering burst prevents flow; freezing at end prevents 0
+    t_early = ctx.clean_df["transaction_timestamp"].quantile(0.25)
+    t_end = ctx.clean_df["transaction_timestamp"].max()
+    frz_early = simulate_account_freeze(
+        ctx.graph, ctx.scored_accounts, ["LAY_M2"], df=ctx.clean_df, freeze_timestamp=t_early
+    )
+    frz_end = simulate_account_freeze(
+        ctx.graph, ctx.scored_accounts, ["LAY_M2"], df=ctx.clean_df, freeze_timestamp=t_end
+    )
+    assert frz_early.baseline_max_flow > 0
+    assert frz_early.disrupted_flow_amount > 0
+    assert frz_end.disrupted_flow_amount == 0.0
+    assert frz_end.already_moved_flow > frz_early.already_moved_flow
 
     cf = run_counterfactual_analysis("CYC_A", ctx.scored_accounts, ctx.ml_artifacts)
     assert len(cf) >= 3

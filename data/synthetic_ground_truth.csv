@@ -29,11 +29,27 @@ LAY_SINK_1,1,Multi-Hop Layering,Bank C
 LAY_SINK_2,1,Multi-Hop Layering,Bank C
 LAY_SRC_1,1,Multi-Hop Layering,Bank A
 LAY_SRC_2,1,Multi-Hop Layering,Bank A
+LEGIT_LANDLORD_1_01,0,Legitimate Connected to Mule,Bank A
+LEGIT_LANDLORD_2_01,0,Legitimate Connected to Mule,Bank A
+LEGIT_VENDOR_1_01,0,Legitimate Connected to Mule,Bank B
+LEGIT_VENDOR_2_01,0,Legitimate Connected to Mule,Bank B
 MERC_RETAIL_01,0,Legitimate High-Volume,Bank B
+MULE_ACT_1_01,1,Recently Activated Mule,Bank B
+MULE_ACT_2_01,1,Recently Activated Mule,Bank B
 MULE_DORM_1_01,1,Activation & Abandonment,Bank C
 MULE_DORM_1_02,1,Activation & Abandonment,Bank A
 MULE_DORM_2_01,1,Activation & Abandonment,Bank C
 MULE_DORM_2_02,1,Activation & Abandonment,Bank A
+MULE_MICRO_1_01,1,Micro-Volume Layering,Bank A
+MULE_MICRO_1_02,1,Micro-Volume Layering,Bank C
+MULE_MICRO_2_01,1,Micro-Volume Layering,Bank A
+MULE_MICRO_2_02,1,Micro-Volume Layering,Bank C
+MULE_MIXED_1_01,1,Mixed Legitimate & Suspicious Funds,Bank B
+MULE_MIXED_1_02,1,Mixed Legitimate & Suspicious Funds,Bank C
+MULE_MIXED_1_03,1,Mixed Legitimate & Suspicious Funds,Bank A
+MULE_MIXED_2_01,1,Mixed Legitimate & Suspicious Funds,Bank B
+MULE_MIXED_2_02,1,Mixed Legitimate & Suspicious Funds,Bank C
+MULE_MIXED_2_03,1,Mixed Legitimate & Suspicious Funds,Bank A
 MULE_PASS_1_01,1,Rapid Pass-Through,Bank A
 MULE_PASS_2_01,1,Rapid Pass-Through,Bank A
 MULE_RING_1_01,1,Connected Mule Ring,Bank A

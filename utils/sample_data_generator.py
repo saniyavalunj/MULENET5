@@ -303,6 +303,77 @@ def generate_benchmark_dataset(
             tx_counter += 1
         # Days 20-28: no transactions for dorm_mule_1 / dorm_mule_2 (abandoned!)
 
+        # 11. Mixed legitimate and suspicious funds (30%-85% mixed taint demonstration)
+        mixed_1 = f"MULE_MIXED{sfx}_01"
+        mixed_2 = f"MULE_MIXED{sfx}_02"
+        mixed_3 = f"MULE_MIXED{sfx}_03"
+        reg(mixed_1, 1, "Mixed Legitimate & Suspicious Funds", "Bank B")
+        reg(mixed_2, 1, "Mixed Legitimate & Suspicious Funds", "Bank C")
+        reg(mixed_3, 1, "Mixed Legitimate & Suspicious Funds", "Bank A")
+
+        # Legitimate baseline inflows into mixed_1 (₹60,000), mixed_2 (₹45,000), mixed_3 (₹18,000)
+        for k in range(3):
+            rows.append(_make_tx(tx_counter, normal_accounts[2 + k], mixed_1, 20000.0, base_time + timedelta(days=2 + k * 3, hours=11), "NEFT", account_labels[normal_accounts[2 + k]][2], "Bank B"))
+            tx_counter += 1
+            rows.append(_make_tx(tx_counter, normal_accounts[8 + k], mixed_2, 15000.0, base_time + timedelta(days=3 + k * 4, hours=13), "UPI", account_labels[normal_accounts[8 + k]][2], "Bank C"))
+            tx_counter += 1
+        rows.append(_make_tx(tx_counter, normal_accounts[14], mixed_3, 18000.0, base_time + timedelta(days=6, hours=12), "NEFT", account_labels[normal_accounts[14]][2], "Bank A"))
+        tx_counter += 1
+
+        # Suspicious inflows commingled with legitimate balances & rapidly layered onward
+        t_mix = l_start + timedelta(hours=4)
+        rows.append(_make_tx(tx_counter, layer_chain[0], mixed_1, 40000.0, t_mix, "IMPS", layer_banks[0], "Bank B"))
+        tx_counter += 1
+        rows.append(_make_tx(tx_counter, mixed_1, mixed_2, 70000.0, t_mix + timedelta(minutes=35), "IMPS", "Bank B", "Bank C"))
+        tx_counter += 1
+        rows.append(_make_tx(tx_counter, layer_chain[0], mixed_3, 82000.0, t_mix + timedelta(minutes=50), "RTGS", layer_banks[0], "Bank A"))
+        tx_counter += 1
+        rows.append(_make_tx(tx_counter, mixed_3, layer_chain[-1], 88000.0, t_mix + timedelta(minutes=80), "IMPS", "Bank A", layer_banks[-1]))
+        tx_counter += 1
+
+        # 12. Recently ACTIVATED (still active in late window, NOT abandoned) + Micro-volume mule
+        act_mule = f"MULE_ACT{sfx}_01"
+        reg(act_mule, 1, "Recently Activated Mule", "Bank B")
+        rows.append(_make_tx(tx_counter, normal_accounts[4], act_mule, 350.0, base_time + timedelta(days=2, hours=10), "UPI", "Bank A", "Bank B"))
+        tx_counter += 1
+        for a_i in range(4):
+            ts_a = base_time + timedelta(days=24 + (a_i // 2), hours=11 + a_i * 2)
+            src_n = normal_accounts[20 + a_i]
+            rows.append(_make_tx(tx_counter, src_n, act_mule, 16500.0 + a_i * 800, ts_a, "IMPS", account_labels[src_n][2], "Bank B"))
+            tx_counter += 1
+            rows.append(_make_tx(tx_counter, act_mule, cashout_single, 15800.0 + a_i * 700, ts_a + timedelta(minutes=25), "IMPS", "Bank B", "Bank C"))
+            tx_counter += 1
+
+        micro_a, micro_b = f"MULE_MICRO{sfx}_01", f"MULE_MICRO{sfx}_02"
+        reg(micro_a, 1, "Micro-Volume Layering", "Bank A")
+        reg(micro_b, 1, "Micro-Volume Layering", "Bank C")
+        for m_i in range(4):
+            ts_m = base_time + timedelta(days=21 + (m_i // 2), hours=14 + m_i)
+            v_n = normal_accounts[10 + m_i]
+            rows.append(_make_tx(tx_counter, v_n, micro_a, 5200.0 + m_i * 400, ts_m, "UPI", account_labels[v_n][2], "Bank A"))
+            tx_counter += 1
+            rows.append(_make_tx(tx_counter, micro_a, micro_b, 5000.0 + m_i * 350, ts_m + timedelta(minutes=18), "UPI", "Bank A", "Bank C"))
+            tx_counter += 1
+            rows.append(_make_tx(tx_counter, micro_b, cashout_single, 4800.0 + m_i * 320, ts_m + timedelta(minutes=40), "IMPS", "Bank C", "Bank C"))
+            tx_counter += 1
+
+        # 13. Legitimate accounts connected to suspicious accounts (Risk Propagation False-Positive Guard)
+        landlord = f"LEGIT_LANDLORD{sfx}_01"
+        vendor = f"LEGIT_VENDOR{sfx}_01"
+        reg(landlord, 0, "Legitimate Connected to Mule", "Bank A")
+        reg(vendor, 0, "Legitimate Connected to Mule", "Bank B")
+        # Normal tenants/customers + single ordinary rent/purchase from a flagged mule
+        for k in range(5):
+            ten = normal_accounts[k]
+            rows.append(_make_tx(tx_counter, ten, landlord, 16000.0, base_time + timedelta(days=1 + k * 5, hours=10), "NEFT", account_labels[ten][2], "Bank A"))
+            tx_counter += 1
+            rows.append(_make_tx(tx_counter, ten, vendor, 2800.0 + k * 250, base_time + timedelta(days=2 + k * 4, hours=15), "UPI", account_labels[ten][2], "Bank B"))
+            tx_counter += 1
+        rows.append(_make_tx(tx_counter, ring_mules[0], landlord, 15000.0, base_time + timedelta(days=18, hours=12), "NEFT", ring_banks[0], "Bank A"))
+        tx_counter += 1
+        rows.append(_make_tx(tx_counter, single_mule, vendor, 3200.0, base_time + timedelta(days=19, hours=16), "UPI", "Bank B", "Bank B"))
+        tx_counter += 1
+
     tx_df = pd.DataFrame(rows).sort_values("transaction_timestamp").reset_index(drop=True)
     # Re-assign clean sequential TX IDs in chronological order
     tx_df["transaction_id"] = [f"TX_{i + 1:05d}" for i in range(len(tx_df))]

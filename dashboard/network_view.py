@@ -207,7 +207,12 @@ def render_network_explorer(ctx: PipelineContext) -> None:
                         <div>Counterparties: <span class="mn-mono">{int(row['unique_counterparties'])}</span></div>
                         <div>Taint Share: <span class="mn-mono">{row['taint_percentage']:.1f}%</span></div>
                         <div>Avg Hold: <span class="mn-mono">{row['avg_holding_time_hours']:.1f}h</span></div>
-                        <div>ML Anomaly: <span class="mn-mono">{row['ml_anomaly_score']:.1f}</span></div>
+                        <div>Direct / Prop: <span class="mn-mono">{row['base_risk_score']:.1f} / +{row['network_propagation_delta']:.1f}</span></div>
+                        <div>Last Tx: <span class="mn-mono">{row.get('last_tx_date', 'N/A')}</span></div>
+                        <div>Inactive: <span class="mn-mono">{float(row.get('days_since_last_activity', 0.0)):.1f}d</span></div>
+                    </div>
+                    <div style="font-size:0.78rem; color:#334155; margin-top:0.5rem; padding-top:0.45rem; border-top:1px solid #E2E8F0;">
+                        <strong>Lifecycle ({row['lifecycle_stage']}):</strong> {row.get('lifecycle_summary', '')}
                     </div>
                 </div>
                 """,

@@ -632,6 +632,7 @@ def render_styled_table(
     df: pd.DataFrame,
     height: Optional[int] = None,
     wrap_columns: Optional[Iterable[str]] = None,
+    highlight_match: Optional[tuple[str, str]] = None,
 ) -> None:
     """Render a clean light Blue & White HTML table with sticky navy headers and pill badges."""
     if df is None or df.empty:
@@ -640,17 +641,22 @@ def render_styled_table(
 
     wrap_set: Set[str] = set(wrap_columns or [])
     headers = "".join(f"<th>{html.escape(str(c))}</th>" for c in df.columns)
+    hl_col, hl_val = highlight_match if highlight_match else (None, None)
 
     body_rows = []
     for row in df.itertuples(index=False, name=None):
         tds = []
+        is_hl_row = False
         for col, val in zip(df.columns, row):
+            if hl_col is not None and str(col) == hl_col and str(val) == hl_val:
+                is_hl_row = True
             cell_html, cls = _format_cell_html(str(col), val)
             if str(col) in wrap_set:
                 cls = "mn-wrap-cell"
             cls_attr = f' class="{cls}"' if cls else ""
             tds.append(f"<td{cls_attr}>{cell_html}</td>")
-        body_rows.append(f"<tr>{''.join(tds)}</tr>")
+        row_style = ' style="background-color:#BFDBFE; outline:2px solid #2563EB;"' if is_hl_row else ""
+        body_rows.append(f"<tr{row_style}>{''.join(tds)}</tr>")
 
     style_attr = f' style="max-height:{int(height)}px;"' if height else ""
     table_html = (

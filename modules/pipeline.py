@@ -83,16 +83,34 @@ def run_full_pipeline(
     prelim_scored, _ = compute_network_risk_scores(G, feats, lifecycle_df, communities)
 
     if not prelim_scored.empty:
-        seed_df = prelim_scored[prelim_scored["risk_score"] >= DEFAULT_CONFIG.taint_seed_threshold]
-        # Prefer upstream originators (highest out/in ratio or cycle starters) as taint seeds
-        if not seed_df.empty:
-            seeds = (
-                seed_df.sort_values(["risk_score", "total_out"], ascending=False)
-                .head(6)["account_id"]
-                .tolist()
-            )
-        else:
-            seeds = prelim_scored.head(3)["account_id"].tolist()
+        # Select at most one representative upstream originator per suspicious community
+        # so downstream & commingled accounts retain genuine mixed taint proportions.
+        scored_lookup = prelim_scored.set_index("account_id")
+        seeds: List[str] = []
+        seen_comms = set()
+
+        # Include flagged accounts and direct net-sender feeders (tx_in == 0) into flagged nodes
+        cand_rows = prelim_scored[
+            (prelim_scored["risk_score"] >= 55.0)
+            | ((prelim_scored["tx_in_count"] == 0) & (prelim_scored["multihop_chain_count"] >= 1))
+        ].copy()
+        if cand_rows.empty:
+            cand_rows = prelim_scored.head(3).copy()
+
+        # Prefer true originators (pure senders, then highest out/in ratio, then highest risk)
+        cand_rows["is_pure_sender"] = (cand_rows["tx_in_count"] == 0).astype(int)
+        cand_rows["net_out_ratio"] = cand_rows["total_out"] / cand_rows["total_in"].clip(lower=1.0)
+        cand_rows = cand_rows.sort_values(
+            ["is_pure_sender", "net_out_ratio", "risk_score", "total_out"],
+            ascending=[False, False, False, False],
+        )
+        for r in cand_rows.itertuples(index=False):
+            cid = str(r.community_id)
+            if cid not in seen_comms:
+                seeds.append(str(r.account_id))
+                seen_comms.add(cid)
+            if len(seeds) >= 6:
+                break
     else:
         seeds = []
 

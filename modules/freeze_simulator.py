@@ -1,14 +1,14 @@
-"""Freeze Simulator / Network Disruption Simulator using Max-Flow, Min-Cut, and Choke-Points."""
+"""Timing-aware Freeze Simulator using post-freeze Max-Flow, Min-Cut, and Choke-Points."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Set
+from typing import Dict, List, Optional, Set
 
 import networkx as nx
 import pandas as pd
 
-from modules.graph_builder import to_weighted_digraph
+from modules.graph_builder import build_transaction_graph, to_weighted_digraph
 
 
 @dataclass
@@ -18,6 +18,10 @@ class FreezeSimulationResult:
     restricted_accounts: List[str]
     source_accounts: List[str]
     sink_accounts: List[str]
+    freeze_timestamp: Optional[pd.Timestamp]
+    already_moved_flow: float
+    pre_freeze_tx_count: int
+    post_freeze_tx_count: int
     baseline_max_flow: float
     post_freeze_max_flow: float
     disrupted_flow_amount: float
@@ -26,6 +30,10 @@ class FreezeSimulationResult:
     remaining_reachable_paths: int
     alternative_routes: List[List[str]]
     recommended_chokepoints: List[Dict[str, object]] = field(default_factory=list)
+    assumptions_note: str = (
+        "Theoretical post-freeze flow estimate: transactions occurring at or before the "
+        "simulated freeze timestamp have already settled and are excluded from preventable flow."
+    )
 
 
 def _infer_sources_and_sinks(
@@ -37,18 +45,13 @@ def _infer_sources_and_sinks(
     if scored_df.empty or G.number_of_nodes() == 0:
         return [], []
 
-    susp = scored_df[scored_df["risk_score"] >= min_risk]["account_id"].tolist()
+    susp = [a for a in scored_df[scored_df["risk_score"] >= min_risk]["account_id"].tolist() if a in G]
     if not susp:
-        susp = scored_df.head(6)["account_id"].tolist()
-    susp_set = set(susp)
+        susp = [a for a in scored_df["account_id"].tolist() if a in G][:8]
 
-    # Sources: flagged/connected nodes with highest out-to-in ratio or net outflow
-    # Sinks: flagged nodes with highest net inflow or high in-degree & low out-degree
     sources = []
     sinks = []
     for acct in susp:
-        if acct not in G:
-            continue
         t_in = float(G.nodes[acct].get("total_in", 0.0))
         t_out = float(G.nodes[acct].get("total_out", 0.0))
         if t_out > t_in * 1.15 or G.in_degree(acct) == 0:
@@ -56,7 +59,6 @@ def _infer_sources_and_sinks(
         elif t_in > t_out * 1.15 or G.out_degree(acct) == 0:
             sinks.append(acct)
 
-    # Fallback if balanced cycle: pick highest-risk upstream & downstream pair
     if not sources:
         sources = susp[: max(1, len(susp) // 3)]
     if not sinks:
@@ -66,12 +68,27 @@ def _infer_sources_and_sinks(
     return sources, [s for s in sinks if s not in sources] or sinks
 
 
+def _is_path_chronological(DG: nx.DiGraph, path: List[str]) -> bool:
+    """Check whether edges along a simple path have non-decreasing earliest/latest timestamps."""
+    prev_ts = None
+    for i in range(len(path) - 1):
+        edata = DG[path[i]][path[i + 1]]
+        e_min = edata.get("min_ts")
+        e_max = edata.get("max_ts")
+        if e_min is None or e_max is None:
+            continue
+        if prev_ts is not None and pd.Timestamp(e_max) < pd.Timestamp(prev_ts):
+            return False
+        prev_ts = e_min if prev_ts is None else max(pd.Timestamp(prev_ts), pd.Timestamp(e_min))
+    return True
+
+
 def _compute_multi_source_sink_max_flow(
     DG: nx.DiGraph,
     sources: List[str],
     sinks: List[str],
 ) -> tuple[float, List[List[str]]]:
-    """Compute aggregate max flow from super-source to super-sink and enumerate sample paths."""
+    """Compute aggregate max flow from super-source to super-sink and chronological paths."""
     if DG.number_of_nodes() == 0 or not sources or not sinks:
         return 0.0, []
 
@@ -100,7 +117,6 @@ def _compute_multi_source_sink_max_flow(
     except Exception:
         flow_val = 0.0
 
-    # Enumerate simple paths up to 6 hops between sources and sinks
     paths: List[List[str]] = []
     for s in sources[:5]:
         for t in sinks[:5]:
@@ -108,9 +124,10 @@ def _compute_multi_source_sink_max_flow(
                 continue
             try:
                 for p in nx.all_simple_paths(DG, s, t, cutoff=6):
-                    paths.append(p)
-                    if len(paths) >= 40:
-                        return float(flow_val), paths
+                    if _is_path_chronological(DG, p):
+                        paths.append(p)
+                        if len(paths) >= 40:
+                            return float(flow_val), paths
             except Exception:
                 continue
 
@@ -124,31 +141,90 @@ def simulate_account_freeze(
     source_accounts: List[str] | None = None,
     sink_accounts: List[str] | None = None,
     top_k_recommendations: int = 5,
+    df: pd.DataFrame | None = None,
+    freeze_timestamp: Optional[pd.Timestamp] = None,
 ) -> FreezeSimulationResult:
-    """Hypothetically remove restricted_accounts and quantify flow disruption & bypass routes.
+    """Hypothetically restrict accounts AFTER `freeze_timestamp` and quantify preventable flow.
 
-    Simulation only: never initiates real banking actions.
+    - Transactions with `timestamp <= freeze_timestamp` already occurred and are tallied as
+      `already_moved_flow` (NOT preventable).
+    - Only transactions with `timestamp > freeze_timestamp` enter the disruption graph.
+    - When `df` is not provided, falls back to edge timestamps stored on `G`.
     """
-    DG = to_weighted_digraph(G)
+    # Extract edge dataframe if `df` not explicitly supplied
+    if df is not None and not df.empty:
+        tx_df = df
+    else:
+        edge_rows = []
+        for u, v, data in G.edges(data=True):
+            edge_rows.append(
+                {
+                    "transaction_id": data.get("transaction_id", ""),
+                    "sender_account": u,
+                    "receiver_account": v,
+                    "transaction_amount": float(data.get("amount", 0.0)),
+                    "transaction_timestamp": pd.Timestamp(data["timestamp"]) if data.get("timestamp") is not None else pd.Timestamp("2026-01-01"),
+                    "transaction_type": data.get("transaction_type", "TRANSFER"),
+                    "transaction_status": data.get("transaction_status", "COMPLETED"),
+                    "originating_bank": data.get("originating_bank", "UNSPECIFIED"),
+                    "receiving_bank": data.get("receiving_bank", "UNSPECIFIED"),
+                    "is_cross_bank": data.get("is_cross_bank", False),
+                }
+            )
+        tx_df = pd.DataFrame(edge_rows)
+
+    if tx_df.empty:
+        return FreezeSimulationResult(
+            restricted_accounts=list(restricted_accounts),
+            source_accounts=[],
+            sink_accounts=[],
+            freeze_timestamp=freeze_timestamp,
+            already_moved_flow=0.0,
+            pre_freeze_tx_count=0,
+            post_freeze_tx_count=0,
+            baseline_max_flow=0.0,
+            post_freeze_max_flow=0.0,
+            disrupted_flow_amount=0.0,
+            disruption_pct=0.0,
+            baseline_reachable_paths=0,
+            remaining_reachable_paths=0,
+            alternative_routes=[],
+        )
+
+    eff_freeze_ts = (
+        pd.Timestamp(freeze_timestamp)
+        if freeze_timestamp is not None
+        else pd.Timestamp(tx_df["transaction_timestamp"].quantile(0.25))
+    )
+
+    pre_df = tx_df[tx_df["transaction_timestamp"] <= eff_freeze_ts]
+    post_df = tx_df[tx_df["transaction_timestamp"] > eff_freeze_ts]
+
+    flagged_all = set(scored_df[scored_df["risk_score"] >= 45.0]["account_id"].tolist())
+    pre_susp = pre_df[
+        pre_df["sender_account"].isin(flagged_all) | pre_df["receiver_account"].isin(flagged_all)
+    ]
+    already_moved = float(pre_susp["transaction_amount"].sum()) if not pre_susp.empty else 0.0
+
+    post_G = build_transaction_graph(post_df)
+    DG = to_weighted_digraph(post_G)
+
     if source_accounts is None or sink_accounts is None:
-        inferred_src, inferred_snk = _infer_sources_and_sinks(G, scored_df)
+        inferred_src, inferred_snk = _infer_sources_and_sinks(post_G, scored_df)
         sources = source_accounts if source_accounts else inferred_src
         sinks = sink_accounts if sink_accounts else inferred_snk
     else:
         sources = list(source_accounts)
         sinks = list(sink_accounts)
 
-    # Restrict flow analysis to suspicious neighborhood subgraph (up to 2 hops from flagged nodes)
-    flagged = set(scored_df[scored_df["risk_score"] >= 45.0]["account_id"].tolist()) | set(sources) | set(sinks)
-    sub_nodes = set(flagged)
-    for a in flagged:
-        if a in DG:
-            sub_nodes |= set(DG.predecessors(a)) | set(DG.successors(a))
+    flagged = flagged_all | set(sources) | set(sinks)
+    sub_nodes = set(n for n in flagged if n in DG)
+    for a in list(sub_nodes):
+        sub_nodes |= set(DG.predecessors(a)) | set(DG.successors(a))
     sub_DG = DG.subgraph(sub_nodes).copy()
 
     base_flow, base_paths = _compute_multi_source_sink_max_flow(sub_DG, sources, sinks)
 
-    # Post-freeze graph (note: restricting a source or sink itself blocks its incident flow)
     restricted_set: Set[str] = set(restricted_accounts)
     post_DG = sub_DG.copy()
     post_DG.remove_nodes_from([n for n in restricted_set if n in post_DG])
@@ -159,7 +235,6 @@ def simulate_account_freeze(
     disrupted = max(0.0, base_flow - post_flow)
     disruption_pct = (disrupted / base_flow * 100.0) if base_flow > 0 else 0.0
 
-    # Greedy single-node choke-point ranking across flagged intermediaries
     candidates = [
         n for n in flagged
         if n in sub_DG and n not in set(sources) and n not in set(sinks)
@@ -191,6 +266,10 @@ def simulate_account_freeze(
         restricted_accounts=list(restricted_accounts),
         source_accounts=sources,
         sink_accounts=sinks,
+        freeze_timestamp=eff_freeze_ts,
+        already_moved_flow=round(already_moved, 2),
+        pre_freeze_tx_count=int(len(pre_df)),
+        post_freeze_tx_count=int(len(post_df)),
         baseline_max_flow=round(base_flow, 2),
         post_freeze_max_flow=round(post_flow, 2),
         disrupted_flow_amount=round(disrupted, 2),

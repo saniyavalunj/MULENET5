@@ -132,7 +132,7 @@ def render_time_replay(ctx: PipelineContext) -> None:
         render_section_label("Network State at Checkpoint")
         fig_snap, _ = build_interactive_network_figure(
             snap.graph,
-            ctx.scored_accounts,
+            snap.scored_accounts,
             pos=global_pos,
             highlighted_nodes=set(snap.newly_activated_accounts),
             show_all_labels=False,
@@ -146,6 +146,21 @@ def render_time_replay(ctx: PipelineContext) -> None:
             st.write(", ".join(f"`{a}`" for a in snap.newly_activated_accounts[:24]))
         else:
             st.caption("No new accounts activated in this step.")
+
+        if not snap.scored_accounts.empty:
+            render_section_label("Point-in-Time Account Risk & Lifecycle")
+            pit_df = snap.scored_accounts.head(8)[
+                ["account_id", "risk_score", "risk_category", "lifecycle_stage", "taint_percentage"]
+            ].rename(
+                columns={
+                    "account_id": "Account",
+                    "risk_score": "Risk",
+                    "risk_category": "Level",
+                    "lifecycle_stage": "Lifecycle",
+                    "taint_percentage": "Taint %",
+                }
+            )
+            render_styled_table(pit_df, height=220)
 
         render_section_label("Window Transaction Events")
         if not snap.recent_events.empty:

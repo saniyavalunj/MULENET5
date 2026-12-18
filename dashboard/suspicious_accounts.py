@@ -103,6 +103,12 @@ def render_suspicious_accounts(ctx: PipelineContext) -> None:
                 Lifecycle <span class="mn-mono">{row['lifecycle_stage']}</span>
                 ({row['lifecycle_trace']})
             </div>
+            <div class="mn-card-meta" style="margin-top:0.45rem;">
+                <strong>Lifecycle Reason:</strong> {row.get('lifecycle_summary', '')}<br>
+                <strong>Last Activity:</strong> <span class="mn-mono">{row.get('last_tx_date', 'N/A')}</span>
+                (<span class="mn-mono">{float(row.get('days_since_last_activity', 0.0)):.1f}d</span> before cutoff ·
+                In/Out: <span class="mn-mono">{int(row.get('lifecycle_in_count', row['tx_in_count']))} in / {int(row.get('lifecycle_out_count', row['tx_out_count']))} out</span>)
+            </div>
             <div style="margin-top:0.6rem; font-size:0.86rem;">
                 <strong>Assessment Summary:</strong> {row['risk_explanation']}
             </div>
@@ -142,15 +148,15 @@ def render_suspicious_accounts(ctx: PipelineContext) -> None:
         st.markdown("**Score Component Breakdown**")
         comp_df = pd.DataFrame(
             [
+                {"Signal Component": "Direct Behavioral Evidence Score", "Value": f"{row['base_risk_score']:.1f} / 100"},
+                {"Signal Component": "Propagated Network Exposure", "Value": f"+{row['network_propagation_delta']:.1f}"},
                 {"Signal Component": "Rule Engine Score", "Value": f"{row['rule_score']:.1f} / 100"},
                 {"Signal Component": "Isolation Forest Anomaly", "Value": f"{row['ml_anomaly_score']:.1f} / 100"},
+                {"Signal Component": "Attribution Method", "Value": str(row['ml_explanation_method'])},
                 {"Signal Component": "Betweenness Centrality", "Value": f"{row['betweenness_centrality']:.4f}"},
-                {"Signal Component": "Circular Cycle Count", "Value": f"{int(row['cycle_count'])}"},
-                {"Signal Component": "Multi-Hop Chain Count", "Value": f"{int(row['multihop_chain_count'])}"},
-                {"Signal Component": "Rapid Pass-Through Ratio", "Value": f"{row['rapid_passthrough_ratio']:.1%}"},
-                {"Signal Component": "Avg Fund Holding Time", "Value": f"{row['avg_holding_time_hours']:.1f} h"},
-                {"Signal Component": "Taint Exposure", "Value": f"{row['taint_percentage']:.1f}% ({format_currency(row['tainted_in_amount'])})"},
-                {"Signal Component": "Network Propagation Delta", "Value": f"+{row['network_propagation_delta']:.1f}"},
+                {"Signal Component": "Circular Cycle / Multi-Hop", "Value": f"{int(row['cycle_count'])} cycles / {int(row['multihop_chain_count'])} chains"},
+                {"Signal Component": "Rapid Pass-Through (FIFO)", "Value": f"{row['rapid_passthrough_ratio']:.1%} (avg hold {row['avg_holding_time_hours']:.1f}h)"},
+                {"Signal Component": "Mixed Taint vs Clean Funds", "Value": f"{row['taint_percentage']:.1f}% tainted ({format_currency(row['tainted_in_amount'])} tainted vs {format_currency(float(row.get('legitimate_in_amount', 0.0)) + float(row.get('opening_clean_balance', 0.0)))} clean)"},
             ]
         )
         render_styled_table(comp_df, height=310)

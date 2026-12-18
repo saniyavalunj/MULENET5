@@ -27,6 +27,12 @@ class CommunitySummary:
     risk_score: float = 0.0
     risk_category: str = "Low"
     suspicious_accounts: List[str] = field(default_factory=list)
+    risk_breakdown: Dict[str, float] = field(default_factory=dict)
+    risk_explanation: str = ""
+    cycle_hits: int = 0
+    chain_hits: int = 0
+    rapid_passthrough_count: int = 0
+    connected_suspicious_communities: List[str] = field(default_factory=list)
 
 
 def detect_communities(

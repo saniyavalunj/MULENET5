@@ -16,9 +16,17 @@ LAY_M3,1,Multi-Hop Layering,Bank A
 LAY_M4,1,Multi-Hop Layering,Bank B
 LAY_SINK,1,Multi-Hop Layering,Bank C
 LAY_SRC,1,Multi-Hop Layering,Bank A
+LEGIT_LANDLORD_01,0,Legitimate Connected to Mule,Bank A
+LEGIT_VENDOR_01,0,Legitimate Connected to Mule,Bank B
 MERC_RETAIL_01,0,Legitimate High-Volume,Bank B
+MULE_ACT_01,1,Recently Activated Mule,Bank B
 MULE_DORM_01,1,Activation & Abandonment,Bank C
 MULE_DORM_02,1,Activation & Abandonment,Bank A
+MULE_MICRO_01,1,Micro-Volume Layering,Bank A
+MULE_MICRO_02,1,Micro-Volume Layering,Bank C
+MULE_MIXED_01,1,Mixed Legitimate & Suspicious Funds,Bank B
+MULE_MIXED_02,1,Mixed Legitimate & Suspicious Funds,Bank C
+MULE_MIXED_03,1,Mixed Legitimate & Suspicious Funds,Bank A
 MULE_PASS_01,1,Rapid Pass-Through,Bank A
 MULE_RING_01,1,Connected Mule Ring,Bank A
 MULE_RING_02,1,Connected Mule Ring,Bank B

@@ -111,6 +111,7 @@ def build_interactive_network_figure(
     selected_account: Optional[str] = None,
     highlighted_nodes: Optional[Set[str]] = None,
     highlighted_edges: Optional[Set[Tuple[str, str]]] = None,
+    selected_tx_edge: Optional[Dict[str, object]] = None,
     node_roles: Optional[Dict[str, str]] = None,
     show_all_labels: bool = False,
     height: int = 620,
@@ -154,9 +155,20 @@ def build_interactive_network_figure(
     if not scored_accounts.empty:
         score_map = scored_accounts.set_index("account_id").to_dict(orient="index")
 
-    hl_nodes = highlighted_nodes or set()
-    hl_edges = highlighted_edges or set()
-    roles_map = node_roles or {}
+    hl_nodes = set(highlighted_nodes or set())
+    hl_edges = set(highlighted_edges or set())
+    roles_map = dict(node_roles or {})
+
+    tx_edge_pair = None
+    if selected_tx_edge:
+        tx_u = str(selected_tx_edge.get("sender_account", ""))
+        tx_v = str(selected_tx_edge.get("receiver_account", ""))
+        if tx_u in pos and tx_v in pos:
+            tx_edge_pair = (tx_u, tx_v)
+            hl_nodes.add(tx_u)
+            hl_nodes.add(tx_v)
+            roles_map[tx_u] = f"Selected Tx Sender ({selected_tx_edge.get('transaction_id', '')})"
+            roles_map[tx_v] = f"Selected Tx Receiver ({selected_tx_edge.get('transaction_id', '')})"
 
     reg_x: List[Optional[float]] = []
     reg_y: List[Optional[float]] = []
@@ -256,6 +268,60 @@ def build_interactive_network_figure(
                 showlegend=False,
             )
         )
+
+    # Distinct overlay for synchronized Chronological Transaction Trail selection
+    tx_annotations = []
+    if tx_edge_pair is not None and selected_tx_edge is not None:
+        tu, tv = tx_edge_pair
+        if tu != tv:
+            x0, y0 = pos[tu]
+            x1, y1 = pos[tv]
+            dx, dy = x1 - x0, y1 - y0
+            deg = math.degrees(math.atan2(dx, dy))
+            tx_id = str(selected_tx_edge.get("transaction_id", ""))
+            tx_amt = float(selected_tx_edge.get("transaction_amount", 0.0))
+            tx_ts = str(selected_tx_edge.get("transaction_timestamp", ""))
+            hover_tx = (
+                f"<b>Selected Transaction: {tx_id}</b><br>"
+                f"{tu} -> {tv}<br>"
+                f"Amount: {format_currency(tx_amt)}<br>"
+                f"Time: {tx_ts}"
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=[x0, x1],
+                    y=[y0, y1],
+                    mode="lines",
+                    line=dict(width=4.2, color="#2563EB"),
+                    hovertext=hover_tx,
+                    hoverinfo="text",
+                    showlegend=False,
+                )
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=[x0 + 0.76 * dx],
+                    y=[y0 + 0.76 * dy],
+                    mode="markers",
+                    marker=dict(symbol="triangle-up", size=14, color="#1D4ED8", angle=deg),
+                    hovertext=hover_tx,
+                    hoverinfo="text",
+                    showlegend=False,
+                )
+            )
+            tx_annotations.append(
+                dict(
+                    x=(x0 + x1) / 2.0,
+                    y=(y0 + y1) / 2.0,
+                    text=f"<b>{tx_id}</b> · {format_currency(tx_amt)}",
+                    showarrow=False,
+                    font=dict(family="IBM Plex Mono, monospace", size=10, color="#1E3A8A"),
+                    bgcolor="#FFFFFF",
+                    bordercolor="#2563EB",
+                    borderwidth=1.4,
+                    borderpad=3,
+                )
+            )
 
     ordered_nodes = sorted(DG.nodes())
     node_x, node_y, node_colors, node_sizes, node_texts, node_hovers = [], [], [], [], [], []
@@ -382,5 +448,6 @@ def build_interactive_network_figure(
             showticklabels=False,
             range=[min(ys) - y_pad, max(ys) + y_pad],
         ),
+        annotations=tx_annotations,
     )
     return fig, ordered_nodes

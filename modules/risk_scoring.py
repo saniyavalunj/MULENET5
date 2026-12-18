@@ -1,4 +1,4 @@
-"""Multi-level network risk scoring, neighbor propagation, and explainability."""
+"""Multi-level network risk scoring, restrained propagation, and community explainability."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pandas as pd
 
 from modules.community_detection import CommunitySummary
 from utils.config import DEFAULT_CONFIG
-from utils.helpers import normalize_series, risk_category_from_score, safe_divide
+from utils.helpers import format_currency, normalize_series, risk_category_from_score, safe_divide
 
 
 def compute_network_risk_scores(
@@ -20,53 +20,79 @@ def compute_network_risk_scores(
     communities: List[CommunitySummary],
     taint_df: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, List[CommunitySummary]]:
-    """Compute explainable account-level and community-level risk scores with asymmetric propagation."""
+    """Compute explainable account-level and community-level risk scores with guarded propagation."""
     if features_df.empty:
         return pd.DataFrame(), communities
 
     df = features_df.copy()
     if not lifecycle_df.empty:
-        df = df.merge(
-            lifecycle_df[
-                [
-                    "account_id",
-                    "lifecycle_stage",
-                    "lifecycle_trace",
-                    "lifecycle_risk_boost",
-                    "lifecycle_summary",
-                ]
-            ],
-            on="account_id",
-            how="left",
-        )
+        life_cols = [
+            c
+            for c in [
+                "account_id",
+                "lifecycle_stage",
+                "lifecycle_trace",
+                "lifecycle_risk_boost",
+                "lifecycle_summary",
+                "last_tx_date",
+                "days_since_last_activity",
+                "inactivity_threshold_days",
+                "lifecycle_in_count",
+                "lifecycle_out_count",
+            ]
+            if c in lifecycle_df.columns
+        ]
+        df = df.merge(lifecycle_df[life_cols], on="account_id", how="left")
     else:
         df["lifecycle_stage"] = "STEADY"
         df["lifecycle_trace"] = "STEADY"
         df["lifecycle_risk_boost"] = 0.0
         df["lifecycle_summary"] = ""
+        df["last_tx_date"] = "N/A"
+        df["days_since_last_activity"] = 0.0
+        df["inactivity_threshold_days"] = 5.0
+        df["lifecycle_in_count"] = df["tx_in_count"]
+        df["lifecycle_out_count"] = df["tx_out_count"]
 
     if taint_df is not None and not taint_df.empty:
-        df = df.merge(
-            taint_df[["account_id", "taint_percentage", "tainted_in_amount", "tainted_out_amount"]],
-            on="account_id",
-            how="left",
-        )
+        t_cols = [
+            c
+            for c in [
+                "account_id",
+                "taint_percentage",
+                "tainted_in_amount",
+                "tainted_out_amount",
+                "legitimate_in_amount",
+                "opening_clean_balance",
+                "taint_role",
+            ]
+            if c in taint_df.columns
+        ]
+        df = df.merge(taint_df[t_cols], on="account_id", how="left")
         df["taint_percentage"] = df["taint_percentage"].fillna(0.0)
         df["tainted_in_amount"] = df["tainted_in_amount"].fillna(0.0)
         df["tainted_out_amount"] = df["tainted_out_amount"].fillna(0.0)
+        if "legitimate_in_amount" in df.columns:
+            df["legitimate_in_amount"] = df["legitimate_in_amount"].fillna(0.0)
+        if "opening_clean_balance" in df.columns:
+            df["opening_clean_balance"] = df["opening_clean_balance"].fillna(0.0)
+        if "taint_role" in df.columns:
+            df["taint_role"] = df["taint_role"].fillna("Clean")
     else:
         df["taint_percentage"] = 0.0
         df["tainted_in_amount"] = 0.0
         df["tainted_out_amount"] = 0.0
+        df["legitimate_in_amount"] = 0.0
+        df["opening_clean_balance"] = 0.0
+        df["taint_role"] = "Clean"
 
-    # Normalized sub-scores on [0, 100]
     w = DEFAULT_CONFIG.risk_weights
     norm_bet = normalize_series(df["betweenness_centrality"]) * 100.0
     norm_cyc = (df["cycle_count"].clip(upper=3) / 3.0) * 100.0
     norm_chain = (df["multihop_chain_count"].clip(upper=4) / 4.0) * 100.0
     norm_burst = (df["burstiness_score"].clip(0.0, 1.0)) * 100.0
 
-    # Base risk score before network neighbor propagation
+    # Base risk score (Direct Behavioral & Structural Evidence)
     base_risk = (
         w["rule_score"] * df["rule_score"]
         + w["ml_anomaly"] * df["ml_anomaly_score"]
@@ -77,8 +103,6 @@ def compute_network_risk_scores(
         + df["lifecycle_risk_boost"]
     )
 
-    # Strong pattern override floor: accounts directly participating in rapid cycles,
-    # multi-hop layering, or acute smurfing pass-throughs retain clear investigative priority.
     pattern_floor = np.where(
         (df["cycle_count"] >= 1) & ((df["rapid_passthrough_ratio"] >= 0.45) | (df["rule_score"] >= 35.0)),
         70.0,
@@ -93,19 +117,26 @@ def compute_network_risk_scores(
         ),
     )
     base_risk = np.maximum(base_risk, pattern_floor).clip(0.0, 100.0)
-    # Dampen purely structural volume outliers that have zero rule hits and steady lifecycle
-    steady_benign = (df["rule_score"] == 0.0) & (df["cycle_count"] == 0) & (df["multihop_chain_count"] == 0) & (df["lifecycle_stage"] == "STEADY")
+    steady_benign = (
+        (df["rule_score"] == 0.0)
+        & (df["cycle_count"] == 0)
+        & (df["multihop_chain_count"] == 0)
+        & (df["lifecycle_stage"] == "STEADY")
+    )
     base_risk = np.where(steady_benign, np.minimum(base_risk, 32.0), base_risk)
     df["base_risk_score"] = np.round(base_risk, 2)
 
-    # Directed, volume-weighted neighbor propagation (20% blend max, weighted by behavioral risk)
+    # Guarded, single-hop neighbor propagation:
+    # - Uses ONLY direct `base_risk_score` (never cascaded propagated scores!) to prevent runaway cascades.
+    # - Considers account's own behavioral risk, number of distinct suspicious counterparties,
+    #   and transaction volume share.
+    # - Never allows propagation alone to push a zero-rule clean account into High/Medium suspicion.
     base_map: Dict[str, float] = dict(zip(df["account_id"], df["base_risk_score"]))
     prop_adjustments: List[float] = []
     suspicious_neighbors_list: List[List[str]] = []
 
     for row in df.itertuples(index=False):
         acct = row.account_id
-        total_vol = max(float(row.total_volume), 1.0)
         weighted_nbr_risk = 0.0
         weight_sum = 0.0
         susp_nbrs = set()
@@ -127,11 +158,33 @@ def compute_network_risk_scores(
                 susp_nbrs.add(v)
 
         avg_nbr_risk = safe_divide(weighted_nbr_risk, weight_sum, 0.0)
-        # Only propagate risk upward if account itself is not a purely steady low-velocity entity,
-        # and scale gently so innocent victims/employees aren't painted identically to mules.
-        acct_susceptibility = 0.12 if row.lifecycle_stage == "STEADY" and row.rule_score < 15.0 else 0.25
-        prop_delta = max(0.0, (avg_nbr_risk - row.base_risk_score) * acct_susceptibility)
-        taint_boost = min(8.0, float(row.taint_percentage) * 0.08) if row.rule_score >= 15.0 else min(3.0, float(row.taint_percentage) * 0.03)
+        n_susp = len(susp_nbrs)
+        has_own_suspicion = (
+            row.rule_score >= 15.0
+            or row.cycle_count >= 1
+            or row.multihop_chain_count >= 1
+            or row.rapid_passthrough_ratio >= 0.50
+        )
+
+        if n_susp == 0:
+            prop_delta = 0.0
+            taint_boost = 0.0
+        elif not has_own_suspicion:
+            # Legitimate / clean account connected to suspicious node(s):
+            # minor exposure note only; cannot escalate clean account into Medium/High (>=35).
+            multi_factor = min(1.0, n_susp / 3.0)
+            raw_prop = max(0.0, (avg_nbr_risk - row.base_risk_score) * 0.05 * multi_factor)
+            taint_boost = min(2.0, float(row.taint_percentage) * 0.02) if row.taint_percentage >= 25.0 else 0.0
+            max_allowed = max(0.0, 33.5 - float(row.base_risk_score))
+            prop_delta = min(4.0, max_allowed, raw_prop + taint_boost)
+            taint_boost = 0.0
+        else:
+            # Account has corroborating behavioral evidence + multiple/strong suspicious links
+            multi_factor = min(1.0, 0.5 + 0.25 * (n_susp - 1))
+            raw_prop = max(0.0, (avg_nbr_risk - row.base_risk_score) * 0.20 * multi_factor)
+            prop_delta = min(10.0, raw_prop)
+            taint_boost = min(6.0, float(row.taint_percentage) * 0.06) if float(row.taint_percentage) >= 15.0 else 0.0
+
         prop_adjustments.append(round(prop_delta + taint_boost, 2))
         suspicious_neighbors_list.append(sorted(susp_nbrs))
 
@@ -140,7 +193,6 @@ def compute_network_risk_scores(
     df["risk_category"] = df["risk_score"].apply(risk_category_from_score)
     df["connected_suspicious_accounts"] = suspicious_neighbors_list
 
-    # Build human-readable combined explanation for every account
     explanations: List[str] = []
     for row in df.itertuples(index=False):
         parts: List[str] = list(row.rule_reasons) if isinstance(row.rule_reasons, list) else []
@@ -150,10 +202,10 @@ def compute_network_risk_scores(
         if row.lifecycle_stage in ("BURST", "ABANDONED"):
             parts.append(f"Lifecycle stage {row.lifecycle_stage}: {row.lifecycle_summary}")
         if row.taint_percentage >= 20.0:
-            parts.append(f"Estimated {row.taint_percentage:.1f}% tainted inflow exposure")
-        if row.network_propagation_delta >= 3.0 and row.connected_suspicious_accounts:
+            parts.append(f"Estimated {row.taint_percentage:.1f}% tainted inflow exposure ({row.taint_role})")
+        if row.network_propagation_delta >= 2.0 and row.connected_suspicious_accounts:
             parts.append(
-                f"Connected to {len(row.connected_suspicious_accounts)} flagged account(s) (+{row.network_propagation_delta:.1f} network propagation)"
+                f"Direct evidence: {row.base_risk_score:.1f}; Network exposure from {len(row.connected_suspicious_accounts)} flagged peer(s): +{row.network_propagation_delta:.1f}"
             )
         if not parts:
             parts.append("No anomalous mule patterns detected; activity within normal baseline.")
@@ -161,21 +213,90 @@ def compute_network_risk_scores(
 
     df["risk_explanation"] = explanations
 
-    # Update community-level risk scores
-    acct_risk_map = dict(zip(df["account_id"], df["risk_score"]))
-    acct_cat_map = dict(zip(df["account_id"], df["risk_category"]))
+    # Community-level risk scoring with exact factor decomposition
+    acct_row_map = df.set_index("account_id").to_dict(orient="index")
+    acct_to_cid = {a: c.community_id for c in communities for a in c.accounts}
+
+    # First pass: compute base community scores and pattern counts
+    prelim_comm_scores: Dict[str, float] = {}
+    comm_links: Dict[str, set] = {c.community_id: set() for c in communities}
+    for u, v, _ in G.edges(data=True):
+        cu = acct_to_cid.get(u)
+        cv = acct_to_cid.get(v)
+        if cu and cv and cu != cv:
+            comm_links[cu].add(cv)
+            comm_links[cv].add(cu)
+
+    for c in communities:
+        scores = sorted([float(acct_row_map.get(a, {}).get("risk_score", 0.0)) for a in c.accounts], reverse=True)
+        top_k = scores[: max(1, min(3, len(scores)))]
+        core_pts = 0.65 * float(np.mean(top_k)) if top_k else 0.0
+        mean_pts = 0.35 * float(np.mean(scores)) if scores else 0.0
+        xbank_pts = 5.0 if c.cross_bank_tx_count >= 2 else 0.0
+        prelim_comm_scores[c.community_id] = min(100.0, core_pts + mean_pts + xbank_pts)
 
     updated_comms: List[CommunitySummary] = []
     for c in communities:
-        scores = sorted([acct_risk_map.get(a, 0.0) for a in c.accounts], reverse=True)
-        susp = [a for a in c.accounts if acct_cat_map.get(a) in ("Medium", "High", "Critical") and acct_risk_map.get(a, 0.0) >= 45.0]
+        scores = sorted([float(acct_row_map.get(a, {}).get("risk_score", 0.0)) for a in c.accounts], reverse=True)
+        susp = [
+            a
+            for a in c.accounts
+            if acct_row_map.get(a, {}).get("risk_category") in ("Medium", "High", "Critical")
+            and float(acct_row_map.get(a, {}).get("risk_score", 0.0)) >= 45.0
+        ]
         top_k = scores[: max(1, min(3, len(scores)))]
-        comm_score = (0.65 * float(np.mean(top_k)) + 0.35 * float(np.mean(scores))) if scores else 0.0
-        if c.cross_bank_tx_count >= 2:
-            comm_score = min(100.0, comm_score + 5.0)
-        c.risk_score = round(comm_score, 2)
+        core_pts = round(0.65 * float(np.mean(top_k)), 2) if top_k else 0.0
+        mean_pts = round(0.35 * float(np.mean(scores)), 2) if scores else 0.0
+        xbank_pts = 5.0 if c.cross_bank_tx_count >= 2 else 0.0
+
+        conn_susp_comms = sorted(
+            [nbr_cid for nbr_cid in comm_links.get(c.community_id, set()) if prelim_comm_scores.get(nbr_cid, 0.0) >= 50.0]
+        )
+
+        # Pattern counts inside this community from actual account features
+        cyc_hits = int(sum(int(acct_row_map.get(a, {}).get("cycle_count", 0)) for a in c.accounts))
+        chain_hits = int(sum(int(acct_row_map.get(a, {}).get("multihop_chain_count", 0)) for a in c.accounts))
+        rapid_cnt = int(
+            sum(1 for a in c.accounts if float(acct_row_map.get(a, {}).get("rapid_passthrough_ratio", 0.0)) >= 0.50)
+        )
+
+        raw_total = core_pts + mean_pts + xbank_pts
+        c.risk_score = round(min(100.0, raw_total), 2)
         c.risk_category = risk_category_from_score(c.risk_score)
         c.suspicious_accounts = susp
+        c.cycle_hits = cyc_hits
+        c.chain_hits = chain_hits
+        c.rapid_passthrough_count = rapid_cnt
+        c.connected_suspicious_communities = conn_susp_comms
+        c.risk_breakdown = {
+            "Top-3 Member Risk Concentration (65% weight)": core_pts,
+            "All-Member Mean Risk Baseline (35% weight)": mean_pts,
+            "Cross-Bank Activity Bonus (>=2 cross-bank tx)": xbank_pts,
+            "Final Community Risk Score (capped at 100)": c.risk_score,
+        }
+
+        flagged_pct = (len(susp) / max(c.size, 1)) * 100.0
+        pat_bits = []
+        if cyc_hits > 0:
+            pat_bits.append(f"{cyc_hits} cycle hit(s)")
+        if chain_hits > 0:
+            pat_bits.append(f"{chain_hits} multi-hop chain hit(s)")
+        if rapid_cnt > 0:
+            pat_bits.append(f"{rapid_cnt} rapid pass-through account(s)")
+        pat_str = ", ".join(pat_bits) if pat_bits else "no cycle/layering patterns"
+        ext_str = (
+            f"Linked to suspicious communities: {', '.join(conn_susp_comms)}."
+            if conn_susp_comms
+            else "No links to other high-risk communities."
+        )
+
+        c.risk_explanation = (
+            f"{len(susp)}/{c.size} accounts flagged ({flagged_pct:.0f}%). "
+            f"Top-3 core contributes +{core_pts:.2f}, full-community mean contributes +{mean_pts:.2f}, "
+            f"cross-bank bonus contributes +{xbank_pts:.2f} ({c.cross_bank_tx_count} cross-bank tx). "
+            f"Internal activity: {c.internal_tx_count} tx totaling {format_currency(c.internal_volume)} "
+            f"(density {c.internal_density:.3f}); patterns observed: {pat_str}. {ext_str}"
+        )
         updated_comms.append(c)
 
     df = df.sort_values("risk_score", ascending=False).reset_index(drop=True)

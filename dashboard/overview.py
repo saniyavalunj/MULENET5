@@ -105,20 +105,49 @@ def render_overview(ctx: PipelineContext) -> None:
 
         render_section_label("Emerging Suspicious Communities")
         if ctx.communities:
+            sorted_comms = sorted(ctx.communities, key=lambda x: x.risk_score, reverse=True)[:8]
             comm_rows = [
                 {
                     "Community": c.community_id,
                     "Accounts": c.size,
-                    "Flagged": len(c.suspicious_accounts),
+                    "Flagged": f"{len(c.suspicious_accounts)}/{c.size}",
                     "Internal Volume": format_currency(c.internal_volume),
                     "Density": f"{c.internal_density:.2f}",
                     "Cross-Bank Tx": c.cross_bank_tx_count,
                     "Risk Score": c.risk_score,
                     "Level": c.risk_category,
                 }
-                for c in sorted(ctx.communities, key=lambda x: x.risk_score, reverse=True)[:8]
+                for c in sorted_comms
             ]
             render_styled_table(pd.DataFrame(comm_rows))
+
+            comm_choices = [f"{c.community_id} — Risk {c.risk_score:.2f} ({c.risk_category})" for c in sorted_comms]
+            picked_comm_lbl = st.selectbox(
+                "Inspect Community Risk Score Explanation",
+                options=comm_choices,
+                key="overview_comm_explain_select",
+            )
+            picked_cid = picked_comm_lbl.split(" — ")[0]
+            c_obj = next(c for c in sorted_comms if c.community_id == picked_cid)
+            c_badge = risk_badge_html(c_obj.risk_category, f"{c_obj.risk_category} · {c_obj.risk_score:.2f}")
+            breakdown_items = "".join(
+                f"<div style='display:flex; justify-content:space-between; padding:0.2rem 0; border-bottom:1px solid #E2E8F0; font-size:0.82rem;'>"
+                f"<span>{k}</span><span class='mn-mono' style='font-weight:600;'>{v:.2f}</span></div>"
+                for k, v in c_obj.risk_breakdown.items()
+            )
+            st.markdown(
+                f"""
+                <div class="mn-panel" style="padding:0.85rem 1rem; margin-top:0.4rem;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.45rem;">
+                        <span class="mn-card-title">{c_obj.community_id} · Risk Score Decomposition</span>
+                        {c_badge}
+                    </div>
+                    <div class="mn-card-meta" style="margin-bottom:0.55rem;">{c_obj.risk_explanation}</div>
+                    {breakdown_items}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
     with col_right:
         render_section_label("Account Risk Distribution")
