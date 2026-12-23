@@ -15,8 +15,167 @@ from dashboard.styles import (
     risk_badge_html,
 )
 from modules.pipeline import PipelineContext
+from modules.storage import load_freeze_audit_history, load_freeze_statuses, save_freeze_approvals
 from utils.config import PALETTE, RISK_COLORS, RISK_ORDER
 from utils.helpers import format_currency, format_timestamp
+
+
+def _navigate_to_suspicious_accounts() -> None:
+    st.session_state["nav_page"] = "Suspicious Accounts"
+
+
+@st.dialog("Confirm Simulated Account Freeze")
+def _confirm_freeze_dialog(dataset_name: str, selected_records: list[dict]) -> None:
+    """Confirmation dialog before recording simulated freeze approvals."""
+    st.markdown(
+        '<div class="mn-disclaimer">'
+        "Simulation Notice: Approving this action updates the account status to "
+        "<strong>Freeze Approved (Simulated)</strong> and records an investigator audit log. "
+        "No real bank accounts will be frozen or modified."
+        "</div>",
+        unsafe_allow_html=True,
+    )
+    preview_df = pd.DataFrame(
+        [
+            {
+                "Account ID": r["account_id"],
+                "Risk Score": r["risk_score"],
+                "Risk Category": r["risk_category"],
+                "Suspicious Transaction Amount": format_currency(r["suspicious_tx_amount"]),
+            }
+            for r in selected_records
+        ]
+    )
+    render_styled_table(preview_df)
+    analyst_note = st.text_input(
+        "Investigator Decision Note (Optional)",
+        placeholder="e.g., Confirmed multi-hop pass-through and cycle involvement.",
+        key="freeze_dialog_note",
+    )
+    c_confirm, c_cancel = st.columns(2)
+    with c_confirm:
+        if st.button("Confirm Simulated Freeze", type="primary", width="stretch"):
+            save_freeze_approvals(
+                dataset_name=dataset_name,
+                account_records=selected_records,
+                analyst_note=analyst_note,
+            )
+            st.session_state["freeze_confirm_toast"] = (
+                f"Simulated freeze approved for {len(selected_records)} account(s)."
+            )
+            st.rerun()
+    with c_cancel:
+        if st.button("Cancel", width="stretch"):
+            st.rerun()
+
+
+def _render_freeze_recommendations(ctx: PipelineContext, scored: pd.DataFrame) -> None:
+    """Render ACCOUNTS RECOMMENDED FOR FREEZE immediately below the KPI strip."""
+    hdr_col, btn_col = st.columns([4.5, 1.0])
+    with hdr_col:
+        render_section_label("ACCOUNTS RECOMMENDED FOR FREEZE")
+    with btn_col:
+        st.markdown("<div style='height:0.85rem;'></div>", unsafe_allow_html=True)
+        st.button(
+            "View All",
+            key="overview_freeze_view_all",
+            on_click=_navigate_to_suspicious_accounts,
+            width="stretch",
+        )
+
+    if st.session_state.get("freeze_confirm_toast"):
+        st.success(st.session_state.pop("freeze_confirm_toast"))
+
+    # Retrieve actual flagged / suspicious accounts sorted by risk score descending
+    susp_pool = scored[scored["risk_score"] >= 58.0].sort_values("risk_score", ascending=False)
+    if susp_pool.empty:
+        susp_pool = scored[scored["risk_score"] >= 45.0].sort_values("risk_score", ascending=False)
+    if susp_pool.empty:
+        st.info("No suspicious accounts exceeded the freeze recommendation threshold for this dataset.")
+        return
+
+    top5 = susp_pool.head(5).copy()
+    freeze_statuses = load_freeze_statuses(ctx.dataset_name)
+
+    table_rows = []
+    record_lookup = {}
+    for row in top5.itertuples(index=False):
+        acct_id = str(row.account_id)
+        reason_full = str(row.risk_explanation)
+        primary_reason = reason_full.split(" | ")[0] if reason_full else "Elevated network risk"
+        susp_amt = float(row.total_volume)
+        status = freeze_statuses.get(acct_id, "Pending Review")
+        table_rows.append(
+            {
+                "Account ID": acct_id,
+                "Risk Score": float(row.risk_score),
+                "Risk Category": str(row.risk_category),
+                "Detection Reason": primary_reason,
+                "Suspicious Transaction Amount": format_currency(susp_amt),
+                "Freeze Status": status,
+            }
+        )
+        record_lookup[acct_id] = {
+            "account_id": acct_id,
+            "risk_score": float(row.risk_score),
+            "risk_category": str(row.risk_category),
+            "suspicious_tx_amount": susp_amt,
+        }
+
+    render_styled_table(pd.DataFrame(table_rows), wrap_columns={"Detection Reason"})
+
+    # Compact selection checkboxes + Review Freeze Recommendations button
+    st.markdown(
+        '<div style="font-size:0.8rem; font-weight:600; color:#334155; margin-bottom:0.35rem;">'
+        "Select Accounts for Simulated Freeze Review:"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+    chk_cols = st.columns(len(table_rows))
+    selected_records = []
+    for idx, rec in enumerate(table_rows):
+        acct_id = rec["Account ID"]
+        with chk_cols[idx]:
+            is_checked = st.checkbox(
+                f"{acct_id} ({rec['Risk Score']:.1f})",
+                key=f"freeze_chk_{ctx.dataset_name}_{acct_id}",
+            )
+            if is_checked:
+                selected_records.append(record_lookup[acct_id])
+
+    act_col, note_col = st.columns([1.4, 2.8])
+    with act_col:
+        if st.button(
+            "Review Freeze Recommendations",
+            type="primary",
+            key="overview_review_freeze_btn",
+            width="stretch",
+        ):
+            if not selected_records:
+                st.warning("Select at least one account above before reviewing simulated freeze recommendations.")
+            else:
+                _confirm_freeze_dialog(ctx.dataset_name, selected_records)
+    with note_col:
+        st.caption(
+            f"Showing top {len(table_rows)} of {len(susp_pool)} flagged accounts sorted by risk score. "
+            "Simulated freeze approvals are logged for investigation review only."
+        )
+
+    audit_rows = load_freeze_audit_history(dataset_name=ctx.dataset_name, limit=15)
+    if audit_rows:
+        with st.expander(f"Simulated Freeze Decision Audit History ({len(audit_rows)})", expanded=False):
+            audit_df = pd.DataFrame(audit_rows).rename(
+                columns={
+                    "dataset_name": "Dataset",
+                    "account_id": "Account ID",
+                    "action": "Status / Action",
+                    "risk_score": "Risk Score",
+                    "risk_category": "Risk Category",
+                    "analyst_note": "Investigator Note",
+                    "decided_at": "Decision Timestamp",
+                }
+            )
+            render_styled_table(audit_df, height=220, wrap_columns={"Investigator Note"})
 
 
 def render_overview(ctx: PipelineContext) -> None:
@@ -69,6 +228,8 @@ def render_overview(ctx: PipelineContext) -> None:
             ),
         ]
     )
+
+    _render_freeze_recommendations(ctx, scored)
 
     # Balanced two-column intelligence layout
     col_left, col_right = st.columns([1.35, 1.0], gap="large")

@@ -14,6 +14,7 @@ from modules.freeze_simulator import simulate_account_freeze
 from modules.multi_bank import run_multi_bank_simulation
 from modules.pipeline import run_full_pipeline
 from modules.preprocessing import preprocess_transactions
+from modules.storage import load_freeze_audit_history, load_freeze_statuses, save_freeze_approvals
 from modules.taint_analysis import run_taint_analysis
 from modules.temporal_analysis import build_time_travel_snapshot
 
@@ -115,3 +116,28 @@ def test_simulations_timing_and_pdf_export():
     pdf_bytes = build_executive_pdf_bytes(ctx)
     assert pdf_bytes.startswith(b"%PDF")
     assert len(pdf_bytes) > 1500
+
+
+def test_freeze_recommendation_persistence_and_audit_history(tmp_path):
+    db_file = str(tmp_path / "test_freeze.db")
+    records = [
+        {"account_id": "CYC_A", "risk_score": 78.0, "risk_category": "Critical"},
+        {"account_id": "MULE_SINGLE_01", "risk_score": 72.0, "risk_category": "High"},
+    ]
+    save_freeze_approvals(
+        dataset_name="sample_transactions.csv",
+        account_records=records,
+        analyst_note="Confirmed cycle & smurfing burst",
+        db_path=db_file,
+    )
+    statuses = load_freeze_statuses("sample_transactions.csv", db_path=db_file)
+    assert statuses["CYC_A"] == "Freeze Approved (Simulated)"
+    assert statuses["MULE_SINGLE_01"] == "Freeze Approved (Simulated)"
+    # Unrelated dataset must remain clean
+    assert load_freeze_statuses("other.csv", db_path=db_file) == {}
+
+    history = load_freeze_audit_history("sample_transactions.csv", db_path=db_file)
+    assert len(history) == 2
+    assert {h["account_id"] for h in history} == {"CYC_A", "MULE_SINGLE_01"}
+    assert all(h["action"] == "Freeze Approved (Simulated)" for h in history)
+

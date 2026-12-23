@@ -45,6 +45,31 @@ def init_db(db_path: Optional[str] = None) -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS freeze_statuses (
+                dataset_name TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (dataset_name, account_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS freeze_audit_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                dataset_name TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                risk_score REAL NOT NULL,
+                risk_category TEXT NOT NULL,
+                analyst_note TEXT DEFAULT '',
+                decided_at TEXT NOT NULL
+            )
+            """
+        )
         conn.commit()
 
 
@@ -111,4 +136,79 @@ def get_recent_runs(limit: int = 10, db_path: Optional[str] = None) -> List[Dict
         rows = conn.execute(
             "SELECT * FROM analysis_runs ORDER BY id DESC LIMIT ?", (limit,)
         ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def save_freeze_approvals(
+    dataset_name: str,
+    account_records: List[Dict[str, object]],
+    analyst_note: str = "",
+    status: str = "Freeze Approved (Simulated)",
+    db_path: Optional[str] = None,
+) -> None:
+    """Persist simulated freeze approvals and append investigator decision audit entries."""
+    if not account_records:
+        return
+    init_db(db_path)
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    with _connect(db_path) as conn:
+        for rec in account_records:
+            acct_id = str(rec["account_id"])
+            r_score = float(rec.get("risk_score", 0.0))
+            r_cat = str(rec.get("risk_category", "Unknown"))
+            conn.execute(
+                """
+                INSERT INTO freeze_statuses (dataset_name, account_id, status, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(dataset_name, account_id) DO UPDATE SET
+                    status = excluded.status,
+                    updated_at = excluded.updated_at
+                """,
+                (dataset_name, acct_id, status, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO freeze_audit_history (
+                    dataset_name, account_id, action, risk_score, risk_category, analyst_note, decided_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (dataset_name, acct_id, status, r_score, r_cat, analyst_note, now),
+            )
+        conn.commit()
+
+
+def load_freeze_statuses(
+    dataset_name: str,
+    db_path: Optional[str] = None,
+) -> Dict[str, str]:
+    """Load persisted simulated freeze statuses for a dataset keyed by account_id."""
+    init_db(db_path)
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT account_id, status FROM freeze_statuses WHERE dataset_name = ?",
+            (dataset_name,),
+        ).fetchall()
+    return {r["account_id"]: r["status"] for r in rows}
+
+
+def load_freeze_audit_history(
+    dataset_name: Optional[str] = None,
+    limit: int = 25,
+    db_path: Optional[str] = None,
+) -> List[Dict[str, object]]:
+    """Retrieve persisted investigator freeze-review audit log entries."""
+    init_db(db_path)
+    with _connect(db_path) as conn:
+        if dataset_name:
+            rows = conn.execute(
+                "SELECT dataset_name, account_id, action, risk_score, risk_category, analyst_note, decided_at "
+                "FROM freeze_audit_history WHERE dataset_name = ? ORDER BY id DESC LIMIT ?",
+                (dataset_name, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT dataset_name, account_id, action, risk_score, risk_category, analyst_note, decided_at "
+                "FROM freeze_audit_history ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
     return [dict(r) for r in rows]

@@ -58,6 +58,9 @@ def main() -> None:
 
     ctx: PipelineContext = st.session_state["pipeline_ctx"]
 
+    if "nav_page" not in st.session_state:
+        st.session_state["nav_page"] = "Overview"
+
     with st.sidebar:
         st.markdown('<div class="mn-brand">MULENET5</div>', unsafe_allow_html=True)
         st.markdown(
@@ -68,8 +71,8 @@ def main() -> None:
         selected_page = st.radio(
             "Navigation",
             options=NAV_PAGES,
-            index=0,
             label_visibility="collapsed",
+            key="nav_page",
         )
 
         st.markdown("<hr style='margin:0.85rem 0; border-color:#CBD5E1;'>", unsafe_allow_html=True)

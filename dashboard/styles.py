@@ -34,6 +34,8 @@ _STATUS_PILL_STYLES = {
     "Escalated": ("#B91C1C", "#FEE2E2", "#FECACA"),
     "Closed - Confirmed Mule": ("#7C2D12", "#FFEDD5", "#FED7AA"),
     "Closed - False Positive": ("#15803D", "#DCFCE7", "#BBF7D0"),
+    "Pending Review": ("#334155", "#F1F5F9", "#CBD5E1"),
+    "Freeze Approved (Simulated)": ("#B91C1C", "#FEE2E2", "#FECACA"),
 }
 
 
